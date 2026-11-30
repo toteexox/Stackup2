@@ -552,8 +552,19 @@ body.admin-page-mode .nav-tabs { visibility:hidden; pointer-events:none; }
   #view-tuktak .eng-text {font-size:22px;}
 }
 
-#view-tuktak #action-speak #btn-speak-record.recording-audio { background:#ffe3e3!important; color:#c92a2a!important; border-color:#ffa8a8!important; }
-#view-tuktak #stackup-play-record.playing-audio { background:#d3f9d8!important; color:#2b8a3e!important; border-color:#8ce99a!important; }
+/* 🔴 녹음 중지: 선명한 빨강 */
+#view-tuktak #action-speak #btn-speak-record.recording-audio {
+    background: #FF4938 !important;
+    color: #FFFFFF !important;
+    border-color: #FF4938 !important;
+}
+
+/* 🟢 재생 중지: 진한 초록 */
+#view-tuktak #stackup-play-record.playing-audio {
+    background: #159A4F !important;
+    color: #FFFFFF !important;
+    border-color: #159A4F !important;
+}
 
 /* M3: 영어 카드 세로 공간 확대 (M2 대비 120%), 한글/영어 배분 개선 */
 #view-tuktak .tuktak-card { height:480px; }
@@ -577,67 +588,73 @@ body.admin-page-mode .nav-tabs { visibility:hidden; pointer-events:none; }
 .mission-day-switch:active { background:#cfeaff; }
 @media (max-width:390px) { .mission-section-header h2 { font-size:18px; } .mission-day-switch { font-size:13px; padding:7px 10px; } }
 
-
-
-
-/* ===== Stack Up M9: 전체 12챕터 통계표 / 챕터 구분 / 총합계 강조 ===== */
-/* 과거 M7 챕터 선택 버튼은 M9의 JS에서 생성하지 않음. 남은 요소도 숨김 */
-#view-learn .chapter-selector,
-#view-basket .chapter-selector { display: none !important; }
-
-/* 챕터 단위 구획: 시작 행의 굵은 상단선과 CH 셀의 연한 파란 배경 */
-#view-learn .stats-table tr.chapter-start-row > td,
-#view-basket .stats-table tr.chapter-start-row > td {
-  border-top: 3px solid #b6cef3;
+/* Chapter missions, Koboogy-style practice setup, and part study */
+.course-mission-heading { font-weight: 800; color: #334155; padding: 0 2px 2px; }
+.course-mission-button {
+    width: 100%; text-align: left; font: inherit; color: #1e293b; gap: 12px;
+    min-height: 54px; justify-content: space-between;
 }
-#view-learn .stats-table td.chapter-group-cell,
-#view-basket .stats-table td.chapter-group-cell {
-  background: #f2f7ff !important;
-  color: #254a7a !important;
-  border-right: 2px solid #c4d8f4;
-  vertical-align: middle;
-  font-weight: 900 !important;
-  letter-spacing: .02em;
+.course-mission-button:disabled { opacity: .55; cursor: default; }
+.course-stamp { width: 100%; min-height: 62px; font: inherit; font-size: .78rem; font-weight: 800; color: #42526a; }
+.course-stamp strong { font-size: 1.2rem; line-height: 1.3; color: #64748b; }
+.course-stamp.completed strong { color: #24753c; }
+.course-expressions { margin-top: 12px; color: #475569; font-size: .875rem; line-height: 1.55; }
+.course-expressions strong { color: #334155; }
+.course-expressions ul { display: flex; flex-wrap: wrap; gap: 5px; padding: 0; margin: 5px 0 0; list-style: none; }
+.course-expressions li { border: 1px solid #e2e8f0; border-radius: 7px; padding: 2px 7px; }
+.course-calendar { width: 100%; border-collapse: collapse; table-layout: fixed; color: #334155; }
+.course-calendar th, .course-calendar td { border: 1px solid #e2e8f0; padding: 5px; vertical-align: top; }
+.course-calendar th { background: #f1f5f9; }
+.course-calendar td { height: 55px; font-size: .75rem; overflow-wrap: anywhere; }
+.course-calendar-mission, .course-calendar-holiday { margin-top: 4px; line-height: 1.3; }
+.course-calendar-mission { color: #1e40af; font-weight: 800; }
+.course-calendar-holiday { color: #a33232; }
+#course-practice-setup {
+    padding: 16px; background: white; border: 1px solid #e2e8f0; border-radius: 14px;
+    display: grid; gap: 16px;
 }
-#view-learn .stats-table td.chapter-part-label,
-#view-basket .stats-table td.chapter-part-label {
-  color: #344154 !important;
-  font-weight: 750 !important;
-  white-space: nowrap;
+.course-choices { margin: 0; padding: 0; border: 0; min-width: 0; }
+.course-choices legend { font-size: 1rem; font-weight: 800; margin-bottom: 8px; }
+.course-choice-groups, .course-choice-grid { display: flex; flex-wrap: wrap; gap: 7px; }
+.course-choice-groups { gap: 4px 10px; margin-bottom: 8px; }
+.course-choice-groups label { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; font-size: .875rem; cursor: pointer; }
+.course-choice, .course-primary {
+    font: inherit; font-weight: 750; font-size: .875rem; border-radius: 8px;
+    padding: 8px 10px; min-height: 40px; cursor: pointer;
 }
-
-/* 총합계는 한 셀만 아니라 해당 행 전체에 배경색 표시 */
-#view-learn .stats-table tr.chapter-total-row > td,
-#view-basket .stats-table tr.chapter-total-row > td {
-  background: #e8f1ff !important;
-  border-top: 2px solid #9fc1f4;
-  border-bottom: 2px solid #b6cef3;
-  font-weight: 850 !important;
+.course-choice { background: #fff; border: 1px solid #d5dfe9; color: #35465b; }
+.course-choice[aria-pressed="true"] { color: #764218; background: #fff0cb; border-color: #dfb35a; }
+.course-primary { background: #1d4e91; color: white; border: 1px solid #1d4e91; min-height: 45px; }
+.course-primary:disabled, .course-choice:disabled { opacity: .65; cursor: default; }
+.course-study-stats { margin: 16px 0; }
+.course-study-stats summary { margin-bottom: 10px; font-weight: 750; cursor: pointer; }
+.part-study-header h2 { margin: 12px 0 3px; }
+.part-study-header p { margin: 0 0 12px; color: #475569; }
+.part-study-controls {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 8px 0;
+    margin-bottom: 8px;
 }
-#view-learn .stats-table tr.chapter-total-row td.chapter-part-label,
-#view-basket .stats-table tr.chapter-total-row td.chapter-part-label {
-  color: #145da8 !important;
+.part-study-controls .course-choice { min-height: 38px; padding: 6px 8px; }
+.part-group { margin: 20px 0 8px; padding-left: 8px; color: #1d4e91; border-left: 3px solid #69a9ed; font-size: 1rem; }
+.part-note { padding: 10px; color: #475569; background: #eef2f6; border-radius: 8px; line-height: 1.5; }
+.part-sentence {
+    display: flex; align-items: flex-start; gap: 8px; padding: 11px 8px; margin: 7px 0;
+    background: white; border: 1px solid #dce5ee; border-radius: 10px; scroll-margin-block-start: 112px;
 }
-#view-learn .stats-table tr.chapter-part-row:nth-child(even) > td,
-#view-basket .stats-table tr.chapter-part-row:nth-child(even) > td {
-  background-color: #fbfcff;
+.part-sentence.part-playing { border-color: #489be4; background: #edf6ff; }
+.part-sentence-copy { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.part-english { color: #183552; font-size: 1rem; font-weight: 750; line-height: 1.65; }
+.part-chunk {
+    background: transparent; border: 0; border-radius: 4px; color: inherit; font: inherit;
+    padding: 1px 3px; max-width: 100%; cursor: pointer; text-align: left; overflow-wrap: anywhere;
 }
-#view-learn .stats-table td.clickable,
-#view-basket .stats-table td.clickable {
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-
-@media (max-width: 767px) {
-  #view-learn .stats-table-wrapper,
-  #view-basket .stats-table-wrapper { overflow-x: auto; }
-  #view-learn .stats-table,
-  #view-basket .stats-table { font-size: 13px; }
-  #view-learn .stats-table th,
-  #view-learn .stats-table td,
-  #view-basket .stats-table th,
-  #view-basket .stats-table td { padding: 12px 3px; }
-  #view-learn .stats-table td.chapter-part-label,
-  #view-basket .stats-table td.chapter-part-label { font-size: 12.5px; }
-}
-/* ===== M9 끝 ===== */
+.part-chunk:hover, .part-chunk:focus-visible { color: #154f86; background: #dcecff; }
+.part-ipa { color: #475569; font-size: .875rem; padding-inline-start: 3px; }
+.part-korean { color: #34445a; padding-inline-start: 3px; line-height: 1.45; }
+.part-korean-first .part-korean { order: -1; font-weight: 750; }
+.part-hide-ipa .part-ipa { display: none; }
+.part-speaker { color: #123e75; background: #e3efff; border-radius: 5px; margin-right: 4px; padding: 1px 5px; }
+.part-jub, .part-play { padding: 5px 7px; min-height: 36px; flex-shrink: 0; }
+.part-actions { display: flex; gap: 8px; margin: 18px 0 8px; }
+.part-actions button { flex: 1; }
+#btn-random-play[hidden] { display: none; }

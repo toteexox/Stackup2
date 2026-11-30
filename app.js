@@ -21,6 +21,7 @@
         try { db.enablePersistence({ synchronizeTabs: true }).catch(() => {}); } catch(e) {}
 
         let currentUserUid = null;
+        let courseAccountReady = false;
         let userDB = { completedTasks: {}, jubs: [], cardStats: {}, cardMemos: {} };
         let isAdmin = false;
         
@@ -36,7 +37,6 @@
         // UTC calendar arithmetic prevents foreign timezones/DST from changing mission days.
         const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
         const KST_DAY_MS = 24 * 60 * 60 * 1000;
-        const STUDY_START_KST_DAY = Math.floor(Date.UTC(2026, 9, 26) / KST_DAY_MS);
 
         function getKSTCalendarParts(instant = new Date()) {
             const d = new Date(instant.getTime() + KST_OFFSET_MS);
@@ -58,36 +58,8 @@
             return weekday !== 0 && weekday !== 6;
         }
 
-        // Study-day 0 = 2026-10-26 (Mon); weekends do not increment the study-day count.
-        function getKSTStudyDayNumber(dayIndex) {
-            if (dayIndex < STUDY_START_KST_DAY) return -1;
-            let count = 0;
-            for (let d = STUDY_START_KST_DAY; d < dayIndex; d++) {
-                if (isKSTWeekday(d)) count++;
-            }
-            return count;
-        }
-
-        // Returns the KST civil day scheduled for a given Chapter / N일차 task.
-        function getMissionKSTDayIndex(chStr, dayLabel) {
-            const chapter = Number(chStr);
-            const offset = taskOffsets[dayLabel];
-            if (!Number.isInteger(chapter) || chapter < 1 || chapter > 12 || offset === undefined) return null;
-            const target = (chapter - 1) * 2 + offset;
-            let dayIndex = STUDY_START_KST_DAY, studyDays = 0;
-            while (studyDays < target) {
-                dayIndex++;
-                if (isKSTWeekday(dayIndex)) studyDays++;
-            }
-            return dayIndex;
-        }
-
-        // Deadline = 02:00 KST on the calendar day AFTER the scheduled task day.
-        // Returns a real UTC instant suitable for comparing with ISO completion timestamps.
-        function getMissionDeadlineUTC(chStr, dayLabel) {
-            const dayIndex = getMissionKSTDayIndex(chStr, dayLabel);
-            if (dayIndex === null) return null;
-            return new Date((dayIndex + 1) * KST_DAY_MS + (2 * 60 * 60 * 1000) - KST_OFFSET_MS);
+        function getMissionDeadlineUTC(mission) {
+            return new Date((mission.day + 1) * KST_DAY_MS + 2 * 60 * 60 * 1000 - KST_OFFSET_MS);
         }
 
         function formatKSTTaskTime(timestamp, withYear = false) {
@@ -109,52 +81,6 @@
             if (completedValue && typeof completedValue.toDate === 'function') at = completedValue.toDate();
             const parsed = at instanceof Date ? at : new Date(at);
             return Number.isFinite(parsed.getTime()) && parsed.getTime() <= deadline.getTime();
-        }
-
-        // ── 27일 스터디 인증 집계 ──────────────────────────────────────────
-        // 60개 세부 미션은 동일한 날짜에 겹친다. 날짜별로 묶으면 실제 인증일은 27일.
-        // 일정 생성과 마감 계산은 위의 KST 공통 함수를 그대로 사용한다.
-        function getScheduledMissionDays() {
-            const byDay = new Map();
-            for (let ch = 1; ch <= 12; ch++) {
-                const chStr = String(ch).padStart(2, '0');
-                for (const dayLabel of Object.keys(taskOffsets)) {
-                    const dayIndex = getMissionKSTDayIndex(chStr, dayLabel);
-                    if (dayIndex === null) continue;
-                    if (!byDay.has(dayIndex)) {
-                        const deadline = new Date(
-                            (dayIndex + 1) * KST_DAY_MS + 2 * 60 * 60 * 1000 - KST_OFFSET_MS
-                        );
-                        byDay.set(dayIndex, { dayIndex, deadline, taskIds: [] });
-                    }
-                    byDay.get(dayIndex).taskIds.push(`CH${chStr}-${dayLabel}`);
-                }
-            }
-            return [...byDay.values()].sort((a, b) => a.dayIndex - b.dayIndex);
-        }
-
-        function getMissionDayProgress(completedMap, scheduledDays, nowInstant = new Date()) {
-            let clearedDays = 0;
-            let penaltyDays = 0;
-            for (const day of scheduledDays) {
-                // 동일 날짜에 배정된 세부 미션을 전부 완료해야 해당 날짜를 1일 완료로 센다.
-                const allCompleted = day.taskIds.every(taskId =>
-                    completedMap[taskId] !== undefined &&
-                    completedMap[taskId] !== null &&
-                    completedMap[taskId] !== false
-                );
-                if (allCompleted) clearedDays++;
-
-                // 한국 시간 다음 날 오전 2시가 지난 날짜에 대해서만 패널티 1회.
-                // 세부 미션이 여러 개 미완료여도 같은 날짜라면 1회만 부과한다.
-                if (nowInstant.getTime() >= day.deadline.getTime() &&
-                    !day.taskIds.every(taskId =>
-                        isMissionCompletedOnTime(completedMap[taskId], day.deadline)
-                    )) {
-                    penaltyDays++;
-                }
-            }
-            return { clearedDays, penaltyDays };
         }
 
         let simulatedDate = getKSTDate();
@@ -182,7 +108,6 @@
         let currentCardIndex = 0; 
         let maxReachedIndex = 0; 
         let currentTaskId = null; 
-        let currentChStr = ""; 
         let isAnswerRevealed = false; 
         let audioTimer = null; 
         let isTuktakMemoMode = false;
@@ -215,8 +140,10 @@
         auth.onAuthStateChanged(async (user) => {
             diag("Firebase 인증 상태", user ? "인증됨" : "로그아웃");
             const overlay = document.getElementById('login-overlay');
+            courseAccountReady = false;
             if (user) {
                 currentUserUid = user.uid;
+                userDB = { completedTasks: {}, jubs: [], cardStats: {}, cardMemos: {} };
                 const userEmail = user.email || "";
                 isAdmin = (userEmail.split('@')[0].toLowerCase() === "raina");
                 
@@ -239,6 +166,7 @@
                 db.collection("studyUsers").doc(currentUserUid).get({ source: 'server' })
                 .catch(() => db.collection("studyUsers").doc(currentUserUid).get())
                 .then(docSnap => {
+                    if (currentUserUid !== user.uid) return;
                     diag("Firestore 응답", `time=${Math.round(performance.now()-firestoreStartTime)}ms`, `exists=${docSnap.exists}`);
                     if (docSnap.exists) {
                         userDB = docSnap.data();
@@ -248,9 +176,19 @@
                     }
                     if (userDB.passwordChanged !== true) document.getElementById('pw-change-modal').classList.add('active');
                     
+                    courseAccountReady = true;
                     userDB.lastLoginAt = new Date().toISOString();
-                    saveDB(); 
-                    updateDateDisplay(); 
+                    if (docSnap.exists) {
+                        cacheStackUpUser();
+                        docSnap.ref.set({ lastLoginAt: userDB.lastLoginAt }, { merge: true })
+                            .catch(error => diag('로그인 시간 저장 실패', error.name));
+                    } else {
+                        saveDB();
+                    }
+                    updateDateDisplay();
+                    if (document.getElementById('view-tracker').classList.contains('active')) renderTracker();
+                    if (document.getElementById('view-learn').classList.contains('active')) renderLearnTable();
+                    if (document.getElementById('view-basket').classList.contains('active')) renderBasketTable();
                 }).catch(e => { diag("Firestore 조회 실패", e.name, e.message); console.error("백그라운드 데이터 로드 실패:", e); });
             } else {
                 currentUserUid = null; isAdmin = false;
@@ -270,11 +208,16 @@
         }
 
         async function saveDB() {
-            if (!currentUserUid) return;
-            try { 
-                localStorage.setItem('stackup_cache_' + currentUserUid, JSON.stringify(userDB));
-                await db.collection("studyUsers").doc(currentUserUid).set(userDB); 
-            } catch (e) {}
+            if (!currentUserUid || !courseAccountReady) return;
+            cacheStackUpUser();
+            const existingFields = Object.fromEntries(Object.entries(userDB)
+                .filter(([key]) => !key.startsWith(COURSE_FIELD_PREFIX)));
+            try {
+                await db.collection("studyUsers").doc(currentUserUid)
+                    .set(existingFields, { mergeFields: Object.keys(existingFields) });
+            } catch (error) {
+                diag('학습 기록 저장 실패', error.name);
+            }
         }
 
         function getEmailFromId() {
@@ -391,15 +334,14 @@
                             let msue = extractCards(d.useful_mystory ? d.useful_mystory.sentences : [], `MS UE ${chStr}`, "", chStr);
                             let rc = extractCards(d.realconvo ? d.realconvo.chat : [], `RC ${chStr}`, "", chStr);
                             let rcue = extractCards(d.useful_realconvo ? d.useful_realconvo.sentences : [], `RC UE ${chStr}`, "", chStr);
-                            totalSentencesCount += (ms.length + msue.length + rc.length + rcue.length);
+                            totalSentencesCount += ms.length + msue.length + rc.length + rcue.length + partCards(chStr, COURSE_PARTS[4]).length;
                         }
                     }
                 }
                 if (totalSentencesCount === 0) totalSentencesCount = 240;
 
-                // 60개 세부 미션을 날짜별로 묶은 실제 인증일 수 (현재 일정: 27일).
-                const scheduledMissionDays = getScheduledMissionDays();
-                const totalMissionDays = scheduledMissionDays.length;
+                // 총 미션 개수 (12챕터 * 5일차 = 60개)
+                const totalMissionsCount = COURSE_MISSIONS.length;
                 
                 // 문서 데이터를 배열로 수집
                 let usersArray = [];
@@ -427,22 +369,23 @@
                         if (formattedLogin) lastLoginStr = formattedLogin + ' KST';
                     }
                     
-                    const completedMap = data.completedTasks || {};
-                    const { clearedDays, penaltyDays } = getMissionDayProgress(
-                        completedMap, scheduledMissionDays, penaltyCheckInstant
-                    );
+                    const clearedMissionsCount = COURSE_MISSIONS.filter(mission => courseMissionCompleted(mission, data)).length;
                     
                     const cardStatsMap = data.cardStats || {};
                     const learnedSentencesCount = Object.keys(cardStatsMap).length;
 
                     const learnRate = Math.min(100, Math.round((learnedSentencesCount / totalSentencesCount) * 100));
-                    const missionRate = totalMissionDays
-                        ? Math.round((clearedDays / totalMissionDays) * 100) : 0;
+                    const missionRate = Math.min(100, Math.round((clearedMissionsCount / totalMissionsCount) * 100));
 
                     const jubsCount = data.jubs ? data.jubs.length : 0;
                     const memosCount = data.cardMemos ? Object.keys(data.cardMemos).length : 0;
 
-                    
+                    const totalPenalties = COURSE_MISSIONS.filter(mission => {
+                        const deadline = getMissionDeadlineUTC(mission);
+                        return penaltyCheckInstant >= deadline && COURSE_STEPS.some(step =>
+                            !isMissionCompletedOnTime(courseStepCompleted(mission, step.key, data), deadline));
+                    }).length;
+
                     let item = document.createElement('div');
                     item.style.cssText = "background:#f1f3f5; padding:14px 16px; border-radius:12px; display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;";
                     item.innerHTML = `
@@ -452,9 +395,9 @@
                                 <span style="font-size:11px; background:#e2e8f0; color:#475569; padding:2px 6px; border-radius:6px; font-weight:600;">최근 로그인: ${lastLoginStr}</span>
                             </div>
                             <div style="font-size:12px; color:#495057; margin-top:8px; display:flex; gap:12px; flex-wrap:wrap; line-height: 1.5;">
-                                <span style="color:${penaltyDays > 0 ? '#e03131' : '#2b8a3e'};">⚠️ 패널티: <b>${penaltyDays}회</b></span>
+                                <span style="color:${totalPenalties > 0 ? '#e03131' : '#2b8a3e'};">⚠️ 패널티: <b>${totalPenalties}회</b></span>
                                 <span>📚 학습률: <b style="color:#1d4ed8;">${learnedSentencesCount}/${totalSentencesCount}개 (${learnRate}%)</b></span>
-                                <span>🎯 미션 완료율: <b style="color:#2b8a3e;">${clearedDays}/${totalMissionDays}일 (${missionRate}%)</b></span>
+                                <span>🎯 미션 완료율: <b style="color:#2b8a3e;">${clearedMissionsCount}/${totalMissionsCount}개 (${missionRate}%)</b></span>
                                 <span>🧺 줍줍: <b style="color:#7950f2;">${jubsCount}개</b></span>
                                 <span>📝 메모: <b style="color:#e67700;">${memosCount}개</b></span>
                             </div>
@@ -546,7 +489,7 @@
                         let updatePayload = {};
                         if (optMission) {
                             updatePayload.completedTasks = {};
-                            Object.keys(data).forEach(key => { if (key.startsWith('progress_')) updatePayload[key] = firebase.firestore.FieldValue.delete(); });
+                            Object.keys(data).forEach(key => { if (isMissionResetField(key)) updatePayload[key] = firebase.firestore.FieldValue.delete(); });
                         }
                         if (optStats) updatePayload.cardStats = {};
                         if (optJubs) updatePayload.jubs = [];
@@ -566,7 +509,7 @@
                         let updatePayload = {};
                         if (optMission) {
                             updatePayload.completedTasks = {};
-                            Object.keys(data).forEach(key => { if (key.startsWith('progress_')) updatePayload[key] = firebase.firestore.FieldValue.delete(); });
+                            Object.keys(data).forEach(key => { if (isMissionResetField(key)) updatePayload[key] = firebase.firestore.FieldValue.delete(); });
                         }
                         if (optStats) updatePayload.cardStats = {};
                         if (optJubs) updatePayload.jubs = [];
@@ -579,7 +522,7 @@
                 // 현재 로그인 중인 관리자 본인이 초기화 대상에 포함되었을 경우, 즉시 로컬 메모리 갱신
                 if (isAll || targetResetUid === currentUserUid) {
                     if (optMission) {
-                        Object.keys(userDB).forEach(key => { if (key.startsWith('progress_')) delete userDB[key]; });
+                        Object.keys(userDB).forEach(key => { if (isMissionResetField(key)) delete userDB[key]; });
                         userDB.completedTasks = {};
                     }
                     if (optStats) userDB.cardStats = {};
@@ -639,7 +582,7 @@
         let isYesterdayMissionMode = false;
         function toggleYesterdayMission() {
             const now = getKSTCalendarParts();
-            if (!isYesterdayMissionMode && now.hour >= 2) return;
+            if (!isYesterdayMissionMode && (now.hour >= 2 || !COURSE_BY_DATE.has(now.dayIndex - 1))) return;
             isYesterdayMissionMode = !isYesterdayMissionMode;
             const btn = document.getElementById('btn-toggle-mission-day');
             if (btn) btn.textContent = isYesterdayMissionMode ? '▶ 오늘 미션' : '◀ 전날 미션';
@@ -668,7 +611,7 @@
             const toggleBtn = document.getElementById('btn-toggle-mission-day');
             if (toggleBtn) {
                 const hour = nowKST.hour;
-                if (hour >= 0 && hour < 2) { 
+                if (hour < 2 && COURSE_BY_DATE.has(nowKST.dayIndex - 1)) {
                     toggleBtn.style.display = 'block'; toggleBtn.textContent = isYesterdayMissionMode ? '▶ 오늘 미션' : '◀ 전날 미션'; 
                 } else {
                     toggleBtn.style.display = 'none';
@@ -676,25 +619,17 @@
                 }
             }
 
-            setTimeout(() => {
-                if(document.getElementById('view-tracker').classList.contains('active')) renderTracker();
-                if(document.getElementById('view-learn').classList.contains('active')) renderLearnTable();
-                if(document.getElementById('view-basket').classList.contains('active')) renderBasketTable();
-            }, 100);
         }
 
-        // 1초마다 실시간 시간 갱신
+        // Keep the displayed clock and daily mission rollover in Korean time.
         setInterval(updateDateDisplay, 1000);
 
-
-
-        function changeDate(days) {
-            if (simulatedDate > new Date("2026-10-25T23:59:59") && days > 0 && !isAdmin) return alert("시작일 이후에는 미래로 넘길 수 없습니다!");
-            simulatedDate.setDate(simulatedDate.getDate() + days); updateDateDisplay();
-        }
-        function resetDate() { simulatedDate = new Date("2026-10-26T12:00:00"); updateDateDisplay(); }
-
         function switchView(viewName) {
+            closePartStudyPlayback();
+            if (document.getElementById('view-tuktak').classList.contains('active')) {
+                exitTuktak(viewName);
+                return;
+            }
             document.body.classList.remove('admin-page-mode');
             stopNativeAudio();
             const btn = document.getElementById('btn-play-learn');
@@ -711,7 +646,7 @@
             if(viewName === 'tracker') {
                 document.querySelectorAll('.nav-tab')[0].classList.add('active'); document.getElementById('view-tracker').classList.add('active'); renderTracker();
             } else if (viewName === 'learn') {
-                document.querySelectorAll('.nav-tab')[1].classList.add('active'); document.getElementById('view-learn').classList.add('active'); renderLearnTable();
+                document.querySelectorAll('.nav-tab')[1].classList.add('active'); document.getElementById('view-learn').classList.add('active'); renderPracticeSetup(); renderLearnTable();
             } else if (viewName === 'basket') {
                 document.querySelectorAll('.nav-tab')[2].classList.add('active'); document.getElementById('view-basket').classList.add('active'); renderBasketTable();
             }
@@ -765,237 +700,133 @@
         function getCardStatus(chStr, originalEng) { return userDB.cardStats[chStr + "_" + originalEng] || null; }
         function pushGlobalList(arr) { globalTempLists.push(arr); return globalTempLists.length - 1; }
 
-        // =========================================================================
-        // 5. 트래커 렌더링
-        // =========================================================================
-        const taskOffsets = { "1일차": 0, "2일차": 1, "3일차": 2, "4일차": 3, "5일차": 5 };
-        const taskLabels = {
-            "1일차": { icon: "📖", name: "진도", sub: "본문 학습", desc: "본문(MS/RC) 흐름 파악", type: "story" },
-            "2일차": { icon: "✍️", name: "확장", sub: "UE 학습", desc: "UE 표현 줍줍&변형", type: "pattern" },
-            "3일차": { icon: "🗣️", name: "술술", sub: "본문 인출", desc: "본문 달달 복습(MS/RC)", type: "story" },
-            "4일차": { icon: "🔄", name: "각인", sub: "UE 인출", desc: "줍줍&변형 달달 복습", type: "pattern" },
-            "5일차": { icon: "🏁", name: "완성", sub: "전체 점검", desc: "본문+줍줍 최종 복습", type: "pattern" }
-        };
-
-         function renderTracker() {
-            // Calendar-day and weekday calculations are fixed to KST for every member.
-            const realKSTDay = getKSTCalendarParts().dayIndex;
-            const visibleKSTDay = realKSTDay - (isYesterdayMissionMode ? 1 : 0);
-            const currentStudyDays = getKSTStudyDayNumber(visibleKSTDay);
-            const isWeekend = !isKSTWeekday(visibleKSTDay);
-            
-            const grid = document.getElementById('tracker-grid');
-            const todoContainer = document.getElementById('todo-list-container');
-            const gridFragment = document.createDocumentFragment();
-            const todoFragment = document.createDocumentFragment();
-            let todayTasks = [];
-
-            for(let ch=1; ch<=12; ch++) {
-                let chStr = ch < 10 ? '0'+ch : ''+ch; let chStartOffset = (ch - 1) * 2;
-                let box = document.createElement('div'); box.className = 'chapter-box';
-                box.innerHTML = `<div class="chapter-title">Chapter ${chStr}</div>`;
-                let taskGrid = document.createElement('div'); taskGrid.className = 'task-grid';
-
-                Object.keys(taskOffsets).forEach(dayLabel => {
-                    let reqDays = chStartOffset + taskOffsets[dayLabel];
-                    let taskId = `CH${chStr}-${dayLabel}`;
-                    let uiInfo = taskLabels[dayLabel];
-                    let cell = document.createElement('div'); cell.className = `task-cell ${uiInfo.type}-day`;
-                    
-                    let completedVal = userDB.completedTasks[taskId];
-                    let isCompleted = completedVal !== undefined && completedVal !== false;
-                    let isToday = (!isWeekend && reqDays === currentStudyDays);
-                    let isMissed = (reqDays < currentStudyDays) && !isCompleted;
-                    // A Monday task must remain locked on Saturday/Sunday even when the
-                    // cumulative weekday counter already equals Monday's study-day number.
-                    let isFuture = getMissionKSTDayIndex(chStr, dayLabel) > visibleKSTDay;
-
-                    cell.innerHTML = `
-                        <span class="task-icon" style="font-size:16px; margin-bottom:2px;">${uiInfo.icon}</span>
-                        <span style="font-weight:800; font-size:13px; color:inherit;">${uiInfo.name}</span>
-                        <span style="font-size:9.5px; color:#868e96; font-weight:600; margin-top:1px;">${uiInfo.sub}</span>
-                    `;
-
-                    if (isToday) todayTasks.push({ chStr, dayLabel, uiInfo, isCompleted, completedVal });
-
-                    if (isCompleted) cell.classList.add('completed');
-                    else if (isToday) cell.classList.add('active-today');
-                    else if (isMissed) cell.classList.add('missed');
-                    else cell.style.opacity = '0.45';
-
-                    cell.onclick = () => {
-                        if (isFuture) {
-                            alert("⏳ 아직 오픈되지 않은 미션입니다.\n지정된 날짜 이후에 학습할 수 있습니다!");
-                            return;
-                        }
-                        // 날짜를 기준으로 자동학습 허용 여부를 다시 판정 (지난 미션은 언제나 허용)
-                        startTuktakDaily(chStr, dayLabel);
-                    };
-                    taskGrid.appendChild(cell);
-                });
-                box.appendChild(taskGrid); 
-                gridFragment.appendChild(box);
-            }
-
-            grid.innerHTML = '';
-            grid.appendChild(gridFragment);
-
-            todoContainer.innerHTML = '';
-            if (isWeekend) todoContainer.innerHTML = `<div class="mission-empty">🏖️ 주말입니다! 자유롭게 학습하세요🔥</div>`;
-            else if (todayTasks.length === 0) todoContainer.innerHTML = `<div class="mission-empty">오늘 미션이 없습니다.</div>`;
-            else {
-                todayTasks.forEach(item => {
-                    const cardEl = document.createElement('div'); cardEl.className = `mission-card ${item.isCompleted ? 'completed':''}`;
-                    cardEl.onclick = () => startTuktakDaily(item.chStr, item.dayLabel);
-                    let completedAtHtml = '';
-                    if (item.isCompleted) {
-                        const completedAtKST = typeof item.completedVal === 'string' ? formatKSTTaskTime(item.completedVal) : null;
-                        if (completedAtKST) {
-                            completedAtHtml = `<div style="font-size:13px; color:#64748b; margin-top:6px; font-weight:700;">✅ ${completedAtKST} (한국시간) 학습 완료</div>`;
-                        } else {
-                            completedAtHtml = `<div style="font-size:13px; color:#64748b; margin-top:6px; font-weight:700;">✅ 완료됨</div>`;
-                        }
-                    }
-
-                    let taskId = `CH${item.chStr}-${item.dayLabel}`;
-                    let progressIdx = userDB["progress_" + taskId];
-                    let isInProgress = progressIdx !== undefined && progressIdx > 0;
-                    
-                    let btnHtml = '';
-                    if (item.isCompleted) {
-                        btnHtml = `<div class="play-circle-btn" style="background:#ebfbee; border-color:#8ce99a; color:#2b8a3e; font-size:20px;"><i class="fas fa-check"></i></div>`;
-                    } else if (isInProgress) {
-                        btnHtml = `<div style="display:flex; align-items:center; gap:6px; padding:10px 16px; background:#fff4e6; color:#f59f00; border-radius:20px; font-size:14px; font-weight:800; white-space:nowrap; transition:all 0.2s;">이어하기 <i class="fas fa-chevron-right"></i></div>`;
-                    } else {
-                        btnHtml = `<div style="display:flex; align-items:center; gap:6px; padding:10px 16px; background:#eef4ff; color:#339af0; border-radius:20px; font-size:14px; font-weight:800; white-space:nowrap; transition:all 0.2s;">미션 시작 <i class="fas fa-chevron-right"></i></div>`;
-                    }
-
-                    cardEl.innerHTML = `
-                        <div class="mission-left">
-                            <div class="mission-top-row"><span class="day-pill">${item.dayLabel}</span><span class="mission-desc-green">${item.uiInfo.desc}</span></div>
-                            <div class="mission-main-title">Chapter ${item.chStr} - ${item.uiInfo.name}</div>
-                            ${completedAtHtml}
-                        </div>
-                        ${btnHtml}`;
-                    todoFragment.appendChild(cardEl);
-                });
-                todoContainer.appendChild(todoFragment);
-            }
-        }
-
-
-
 	function getCardStatus(chStr, eng) { return userDB.cardStats[chStr + "_" + eng] || null; }
 
         // =========================================================================
         // 6. 학습 / 줍줍 리스트 렌더링
         // =========================================================================
-        // M9: 챕터 선택 버튼 없이 전체 12개 챕터를 표시합니다.
-        // 학습/줍줍 모두 MS, MS UE, RC, RC UE, 총합계 순서로 출력합니다.
-        // 숫자를 누르면 기존 showList()로 해당 문장 목록을 열 수 있습니다.
-        const STUDY_PART_LABELS = ['MS', 'MS UE', 'RC', 'RC UE'];
-
-        function getStudyPartForJub(jub) {
-            // 이전에 저장한 줍줍 데이터에서도 원본 출처(section)를 우선 사용합니다.
-            const source = String(jub.section || jub.baseType || '').trim().toUpperCase();
-            if (/^(MS\s*UE|MYSTORY\s*UE|MY\s*STORY\s*UE)\b/.test(source)) return 'MS UE';
-            if (/^(RC\s*UE|REALCONVO\s*UE|REAL\s*CONVO\s*UE)\b/.test(source)) return 'RC UE';
-            if (/^(MS|MYSTORY|MY\s*STORY)\b/.test(source)) return 'MS';
-            if (/^(RC|REALCONVO|REAL\s*CONVO)\b/.test(source)) return 'RC';
-            return '기타'; // 출처가 불명확한 과거 문장도 통계에서 누락하지 않습니다.
-        }
-
-        function appendChapterStatisticsRow(tbody, type, chStr, label, cards, options = {}) {
-            const statuses = { fluent: [], hesitant: [], stuck: [], untested: [] };
-            cards.forEach(card => {
-                const status = getCardStatus(card.ch, card.eng);
-                if (status === '술술') statuses.fluent.push(card);
-                else if (status === '버벅') statuses.hesitant.push(card);
-                else if (status === '막힘') statuses.stuck.push(card);
-                else statuses.untested.push(card);
-            });
-
-            const lists = [cards, statuses.fluent, statuses.hesitant, statuses.stuck, statuses.untested];
-            const labels = ['전체', '술술', '버벅', '막힘', '미평가'];
-            const indices = lists.map(list => pushGlobalList(list));
-            const row = document.createElement('tr');
-            row.className = options.isTotal ? 'chapter-total-row' : (options.isFirst ? 'chapter-start-row' : 'chapter-part-row');
-            if (options.isFirst) {
-                const chCell = document.createElement('td');
-                chCell.className = 'col-ch chapter-group-cell';
-                chCell.rowSpan = options.rowSpan || 5;
-                chCell.textContent = chStr;
-                row.appendChild(chCell);
-            }
-            const part = document.createElement('td');
-            part.className = 'col-part chapter-part-label';
-            part.textContent = label;
-            row.appendChild(part);
-            lists.forEach((list, i) => {
-                const cell = document.createElement('td');
-                cell.textContent = list.length ? String(list.length) : '-';
-                if (list.length) {
-                    cell.className = 'clickable' + (i === 1 ? ' num-fluent' : i === 2 ? ' num-hesitant' : i === 3 ? ' num-stuck' : i === 4 ? ' num-untested' : '');
-                    cell.onclick = () => showList(type, `CH${chStr} ${options.isTotal ? '총합계' : label} - ${labels[i]}`, indices[i]);
-                }
-                row.appendChild(cell);
-            });
-            tbody.appendChild(row);
-        }
-
         function renderLearnTable() {
             if (typeof studyData === 'undefined') return;
-            const tbody = document.getElementById('learn-table-body');
-            tbody.innerHTML = '';
+            const tbody = document.getElementById('learn-table-body'); tbody.innerHTML = '';
             globalTempLists = [];
-            document.getElementById('learn-chapter-selector')?.remove();
-            document.querySelector('#view-learn .stats-table thead tr').innerHTML =
-                '<th>CH</th><th>파트</th><th>전체</th><th>술술</th><th>버벅</th><th>막힘</th><th>미평가</th>';
 
-            for (let ch = 1; ch <= 12; ch++) {
-                const chStr = String(ch).padStart(2, '0');
-                const d = studyData[chStr] || {};
-                const partCards = {
-                    'MS': extractCards(d.mystory?.sentences || [], `MS ${chStr}`, d.mystory?.audio || '', chStr),
-                    'MS UE': extractCards(d.useful_mystory?.sentences || [], `MS UE ${chStr}`, d.useful_mystory?.audio || '', chStr),
-                    'RC': extractCards(d.realconvo?.chat || [], `RC ${chStr}`, d.realconvo?.audio || '', chStr),
-                    'RC UE': extractCards(d.useful_realconvo?.sentences || [], `RC UE ${chStr}`, d.useful_realconvo?.audio || '', chStr)
-                };
-                STUDY_PART_LABELS.forEach((part, i) => appendChapterStatisticsRow(
-                    tbody, 'learn', chStr, part, partCards[part], { isFirst: i === 0, rowSpan: 5 }
-                ));
-                appendChapterStatisticsRow(tbody, 'learn', chStr, '총합계',
-                    STUDY_PART_LABELS.flatMap(part => partCards[part]), { isTotal: true });
+            document.querySelector('#view-learn .stats-table thead tr').innerHTML = '<th>CH</th><th>파트</th><th>전체</th><th>술술</th><th>버벅</th><th>막힘</th><th>미평가</th>';
+
+            for(let i=1; i<=12; i++) {
+                let chStr = i < 10 ? '0'+i : ''+i;
+                const d = studyData[chStr]; if(!d) continue;
+
+                let msCards = extractCards(d.mystory ? d.mystory.sentences : [], `MS ${chStr}`, d.mystory ? d.mystory.audio : "", chStr);
+                let msueCards = extractCards(d.useful_mystory ? d.useful_mystory.sentences : [], `MS UE ${chStr}`, d.useful_mystory ? d.useful_mystory.audio : "", chStr);
+                let rcCards = extractCards(d.realconvo ? d.realconvo.chat : [], `RC ${chStr}`, d.realconvo ? d.realconvo.audio : "", chStr);
+                let rcueCards = extractCards(d.useful_realconvo ? d.useful_realconvo.sentences : [], `RC UE ${chStr}`, d.useful_realconvo ? d.useful_realconvo.audio : "", chStr);
+
+                let chAllCards = [...msCards, ...msueCards, ...rcCards, ...rcueCards, ...partCards(chStr, COURSE_PARTS[4])];
+                let chStats = { fluent: [], hesitant: [], stuck: [], untested: [] };
+                chAllCards.forEach(c => {
+                    let st = getCardStatus(c.ch, c.eng); 
+                    if(st === '술술') chStats.fluent.push(c);
+                    else if(st === '버벅') chStats.hesitant.push(c);
+                    else if(st === '막힘') chStats.stuck.push(c);
+                    else chStats.untested.push(c); 
+                });
+
+                let tAllIdx = pushGlobalList(chAllCards);
+                let fAllIdx = pushGlobalList(chStats.fluent);
+                let hAllIdx = pushGlobalList(chStats.hesitant);
+                let sAllIdx = pushGlobalList(chStats.stuck);
+                let uAllIdx = pushGlobalList(chStats.untested); 
+
+                let trAll = document.createElement('tr');
+                trAll.innerHTML = `
+                    <td rowspan="5" class="col-ch">${chStr}</td>
+                    <td class="col-part" style="background:#f1f3f5; border-radius:6px;">총합</td>
+                    <td class="${chAllCards.length>0?'clickable':''}" onclick="showList('learn', 'CH${chStr} 전체', ${tAllIdx})">${chAllCards.length || '-'}</td>
+                    <td class="${chStats.fluent.length>0?'clickable num-fluent':''}" onclick="showList('learn', 'CH${chStr} 전체 - 술술', ${fAllIdx})">${chStats.fluent.length || '-'}</td>
+                    <td class="${chStats.hesitant.length>0?'clickable num-hesitant':''}" onclick="showList('learn', 'CH${chStr} 전체 - 버벅', ${hAllIdx})">${chStats.hesitant.length || '-'}</td>
+                    <td class="${chStats.stuck.length>0?'clickable num-stuck':''}" onclick="showList('learn', 'CH${chStr} 전체 - 막힘', ${sAllIdx})">${chStats.stuck.length || '-'}</td>
+                    <td class="${chStats.untested.length>0?'clickable num-untested':''}" onclick="showList('learn', 'CH${chStr} 전체 - 미평가', ${uAllIdx})">${chStats.untested.length || '-'}</td>
+                `;
+                tbody.appendChild(trAll);
+
+                const parts = [
+                    { id: "MS", label: "MS", data: msCards },
+                    { id: "MS UE", label: "MS UE", data: msueCards },
+                    { id: "RC", label: "RC", data: rcCards },
+                    { id: "RC UE", label: "RC UE", data: rcueCards }
+                ];
+
+                parts.forEach((part) => {
+                    let stats = { fluent: [], hesitant: [], stuck: [], untested: [] };
+                    part.data.forEach(c => {
+                        let st = getCardStatus(c.ch, c.eng);
+                        if(st === '술술') stats.fluent.push(c);
+                        else if(st === '버벅') stats.hesitant.push(c);
+                        else if(st === '막힘') stats.stuck.push(c);
+                        else stats.untested.push(c);
+                    });
+
+                    let tIdx = pushGlobalList(part.data); let fIdx = pushGlobalList(stats.fluent);
+                    let hIdx = pushGlobalList(stats.hesitant); let sIdx = pushGlobalList(stats.stuck);
+                    let uIdx = pushGlobalList(stats.untested);
+
+                    let tr = document.createElement('tr');
+                    tr.innerHTML = `
+                        <td class="col-part" style="border-top:1px dashed #e9ecef;">${part.label}</td>
+                        <td class="${part.data.length>0?'clickable':''}" style="border-top:1px dashed #e9ecef;" onclick="showList('learn', 'CH${chStr} ${part.label} 전체', ${tIdx})">${part.data.length || '-'}</td>
+                        <td class="${stats.fluent.length>0?'clickable num-fluent':''}" style="border-top:1px dashed #e9ecef;" onclick="showList('learn', 'CH${chStr} ${part.label} - 술술', ${fIdx})">${stats.fluent.length || '-'}</td>
+                        <td class="${stats.hesitant.length>0?'clickable num-hesitant':''}" style="border-top:1px dashed #e9ecef;" onclick="showList('learn', 'CH${chStr} ${part.label} - 버벅', ${hIdx})">${stats.hesitant.length || '-'}</td>
+                        <td class="${stats.stuck.length>0?'clickable num-stuck':''}" style="border-top:1px dashed #e9ecef;" onclick="showList('learn', 'CH${chStr} ${part.label} - 막힘', ${sIdx})">${stats.stuck.length || '-'}</td>
+                        <td class="${stats.untested.length>0?'clickable num-untested':''}" style="border-top:1px dashed #e9ecef;" onclick="showList('learn', 'CH${chStr} ${part.label} - 미평가', ${uIdx})">${stats.untested.length || '-'}</td>
+                    `;
+                    tbody.appendChild(tr);
+                });
             }
         }
 
-        function renderBasketTable() {
-            const tbody = document.getElementById('basket-table-body');
-            tbody.innerHTML = '';
-            globalTempLists = [];
-            document.getElementById('basket-chapter-selector')?.remove();
-            document.querySelector('#view-basket .stats-table thead tr').innerHTML =
-                '<th>CH</th><th>파트</th><th>전체</th><th>술술</th><th>버벅</th><th>막힘</th><th>미평가</th>';
 
-            for (let ch = 1; ch <= 12; ch++) {
-                const chStr = String(ch).padStart(2, '0');
-                const jubs = userDB.jubs.filter(j => j.ch === chStr);
-                const groups = { 'MS': [], 'MS UE': [], 'RC': [], 'RC UE': [], '기타': [] };
-                jubs.forEach(j => {
-                    const part = getStudyPartForJub(j);
-                    groups[part].push({
-                        kor: j.kor, eng: j.eng, ipa: j.ipa || '', audio: j.audio || '',
-                        start: j.start || 0, end: j.end || 0,
-                        originalEng: j.originalEng, badge: j.section || part, ch: chStr, jubId: j.id
-                    });
+        function renderBasketTable() {
+            const tbody = document.getElementById('basket-table-body'); tbody.innerHTML = '';
+            globalTempLists = [];
+
+            document.querySelector('#view-basket .stats-table thead tr').innerHTML = '<th>CH</th><th>전체</th><th>술술</th><th>버벅</th><th>막힘</th><th>미평가</th>';
+
+            for(let i=1; i<=12; i++) {
+                let chStr = i < 10 ? '0'+i : ''+i;
+                let jubs = userDB.jubs.filter(j => j.ch === chStr);
+                if(jubs.length === 0) {
+                    tbody.innerHTML += `<tr><td class="col-ch">${chStr}</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td></tr>`;
+                    continue;
+                }
+
+                let basketCards = jubs.map(j => ({
+                    kor: j.kor, eng: j.eng, ipa: j.ipa||"", audio: j.audio||"", start: j.start||0, end: j.end||0,
+                    originalEng: j.originalEng, badge: j.section, ch: chStr, jubId: j.id
+                }));
+
+                let bStats = { total: basketCards, fluent: [], hesitant: [], stuck: [], untested: [] };
+                basketCards.forEach(c => {
+                    let st = getCardStatus(c.ch, c.eng); 
+                    if(st === '술술') bStats.fluent.push(c);
+                    else if(st === '버벅') bStats.hesitant.push(c);
+                    else if(st === '막힘') bStats.stuck.push(c);
+                    else bStats.untested.push(c); 
                 });
-                const hasOther = groups['기타'].length > 0;
-                const partNames = hasOther ? [...STUDY_PART_LABELS, '기타'] : STUDY_PART_LABELS;
-                partNames.forEach((part, i) => appendChapterStatisticsRow(
-                    tbody, 'basket', chStr, part, groups[part], { isFirst: i === 0, rowSpan: partNames.length + 1 }
-                ));
-                appendChapterStatisticsRow(tbody, 'basket', chStr, '총합계',
-                    partNames.flatMap(part => groups[part]), { isTotal: true });
+
+                let tIdx = pushGlobalList(bStats.total); let fIdx = pushGlobalList(bStats.fluent);
+                let hIdx = pushGlobalList(bStats.hesitant); let sIdx = pushGlobalList(bStats.stuck);
+                let uIdx = pushGlobalList(bStats.untested);
+
+                let tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td class="col-ch">${chStr}</td>
+                    <td class="${bStats.total.length>0?'clickable':''}" onclick="showList('basket', 'CH${chStr} 담은 문장 전체', ${tIdx})">${bStats.total.length || '-'}</td>
+                    <td class="${bStats.fluent.length>0?'clickable num-fluent':''}" onclick="showList('basket', 'CH${chStr} 줍줍 - 술술', ${fIdx})">${bStats.fluent.length || '-'}</td>
+                    <td class="${bStats.hesitant.length>0?'clickable num-hesitant':''}" onclick="showList('basket', 'CH${chStr} 줍줍 - 버벅', ${hIdx})">${bStats.hesitant.length || '-'}</td>
+                    <td class="${bStats.stuck.length>0?'clickable num-stuck':''}" onclick="showList('basket', 'CH${chStr} 줍줍 - 막힘', ${sIdx})">${bStats.stuck.length || '-'}</td>
+                    <td class="${bStats.untested.length>0?'clickable num-untested':''}" onclick="showList('basket', 'CH${chStr} 줍줍 - 미평가', ${uIdx})">${bStats.untested.length || '-'}</td>
+                `;
+                tbody.appendChild(tr);
             }
         }
 
@@ -1321,88 +1152,33 @@
         let orderedDeck = []; // 💡 랜덤 복원용 원본 덱 보관
         let isRandomMode = false;
 
-        // 미션 완료 표시와 무관하게 실제 한국 날짜와 해당 미션의 예정 날짜를 비교한다.
-        // 어제 미션 보기 모드로 입장한 경우에는 지난 미션이므로 자동학습을 허용한다.
-        function isActualTodayMission(chStr, dayLabel) {
-            if (isYesterdayMissionMode) return false;
-            const kst = getKSTCalendarParts();
-            if (!isKSTWeekday(kst.dayIndex)) return false;
-            return getMissionKSTDayIndex(chStr, dayLabel) === kst.dayIndex;
-        }
+        let currentCourseMission = null;
+        let finishingCourseCards = false;
 
-        function startTuktakDaily(chStr, dayLabel) {
-            diag("툭탁 진입 요청", `route=mission`, `chapter=${chStr}`, `day=${dayLabel}`);
-            if (typeof studyData === 'undefined') return alert("⚠️ data.js 파일이 없습니다!");
-            
-            let useDay2FallbackForDay4 = false;
-
-            // 💡 4일차 진입 시 2일차 완료 여부를 확인하여 미완료 시 2일차 카드를 띄워줌
-            if (dayLabel === "4일차") {
-                const day2TaskId = `CH${chStr}-2일차`;
-                const isDay2Completed = userDB.completedTasks[day2TaskId] !== undefined && userDB.completedTasks[day2TaskId] !== false;
-                
-                if (!isDay2Completed) {
-                    alert("💡 2일차 학습이 완료되지 않아, 4일차 미션에서 2일차 카드(UE 줍줍)를 먼저 띄워드립니다.");
-                    useDay2FallbackForDay4 = true;
-                }
-            }
-
-            const chData = studyData[chStr]; let deck = [];
-
-            if (dayLabel === "1일차" || dayLabel === "3일차" || dayLabel === "5일차") {
-                if (chData) {
-                    if (chData.mystory) deck.push(...extractCards(chData.mystory.sentences, `MS ${chStr}`, chData.mystory.audio, chStr));
-                    if (chData.realconvo) deck.push(...extractCards(chData.realconvo.chat, `RC ${chStr}`, chData.realconvo.audio, chStr));
-                }
-            } 
-            if (dayLabel === "2일차" || useDay2FallbackForDay4) {
-                if (chData) {
-                    if (chData.useful_mystory) deck.push(...extractCards(chData.useful_mystory.sentences, `MS UE ${chStr}`, chData.useful_mystory.audio, chStr));
-                    if (chData.useful_realconvo) deck.push(...extractCards(chData.useful_realconvo.sentences, `RC UE ${chStr}`, chData.useful_realconvo.audio, chStr));
-                }
-            } 
-            if ((dayLabel === "4일차" && !useDay2FallbackForDay4) || dayLabel === "5일차") {
-                const myJubs = userDB.jubs.filter(j => j.ch === chStr);
-                if (dayLabel === "4일차" && myJubs.length === 0) return alert(`장바구니에 담아둔 문장이 없습니다!`);
-                const jubCards = myJubs.map(j => ({ kor: j.kor, eng: j.eng, chunks: [], ipa: j.ipa || "", audio: j.audio || "", start: j.start || 0, end: j.end || 0, originalEng: j.originalEng, badge: j.section, ch: chStr }));
-                deck.push(...jubCards);
-            }
-
-            if (deck.length === 0) return alert("학습할 카드가 없습니다.");
-            
-            currentTaskId = `CH${chStr}-${dayLabel}`;
-            isRequiredMissionSession = isActualTodayMission(chStr, dayLabel); 
-            currentChStr = chStr; 
+        function startCardSession(deck, mission = null) {
+            currentCourseMission = mission;
+            currentTaskId = mission ? courseField(mission, 'cards') : null;
+            isRequiredMissionSession = !!mission && mission.day === getKSTCalendarParts().dayIndex;
             currentDeck = deck;
             orderedDeck = [];
-
-            const progressKey = "progress_" + currentTaskId;
-            currentCardIndex = 0; 
-            maxReachedIndex = 0;
-            uePromptHandled.clear();
-
             isRandomMode = false;
-            const btnRandom = document.getElementById('btn-random-play');
-            if(btnRandom) btnRandom.classList.remove('active');
-
-            if (!userDB.completedTasks[currentTaskId] && userDB[progressKey] !== undefined) {
-                let savedIdx = userDB[progressKey];
-                if (savedIdx > 0 && savedIdx < deck.length) {
-                    if (confirm(`이전에 학습하던 지점이 있습니다 (${savedIdx + 1}번째 문장부터 이어하시겠습니까?)`)) {
-                        currentCardIndex = savedIdx; 
-                        maxReachedIndex = savedIdx;
-                    } else {
-                        currentCardIndex = 0; 
-                        maxReachedIndex = 0;
-                    }
-                } else {
-                    maxReachedIndex = savedIdx || 0;
-                }
-            }
-
+            const randomButton = document.getElementById('btn-random-play');
+            randomButton.classList.remove('active');
+            randomButton.hidden = !!mission;
+            randomButton.disabled = !!mission;
+            const saved = mission && !courseStepCompleted(mission, 'cards')
+                ? userDB[courseField(mission, 'position')] : 0;
+            currentCardIndex = Number.isInteger(saved) && saved > 0 ? Math.min(saved, deck.length - 1) : 0;
+            maxReachedIndex = currentCardIndex;
+            uePromptHandled.clear();
+            isAnswerRevealed = false;
+            isTuktakMemoMode = false;
+            const wrapper = document.getElementById('tuktak-mode-toggle');
+            wrapper.classList.remove('memo-mode');
+            wrapper.querySelector('.opt-script').classList.add('active');
+            wrapper.querySelector('.opt-memo').classList.remove('active');
             launchTuktakView();
         }
-
 
 	// 💡 팝업창에서 패스 처리
         function uePromptPass() {
@@ -1411,42 +1187,13 @@
         }
 
         function startBurningMode() {
-            diag("툭탁 진입 요청", `route=burning`, `listIndex=${currentListIdx}`, `listType=${currentListType}`, `listSize=${globalTempLists[currentListIdx]?.length || 0}`);
             const list = globalTempLists[currentListIdx];
-            if(!list || list.length === 0) return;
-            
-            currentTaskId = null;
-            isRequiredMissionSession = false;
-            currentChStr = list[0].ch; 
-            currentDeck = list;
-            orderedDeck = [];
-            
-            isRandomMode = false;
-            const btnRandom = document.getElementById('btn-random-play');
-            if(btnRandom) btnRandom.classList.remove('active');
-
-            maxReachedIndex = 0; 
-            currentCardIndex = 0;
-            
-            // 💡 [핵심 추가] 버닝모드 진입 시 정답을 무조건 가린 상태(초기화)로 강제 설정
-            isAnswerRevealed = false;
-            isTuktakMemoMode = false; // 메모 모드도 초기화
-            
-            // 토글 UI가 있다면 스크립트 모드로 원상복구
-            const wrapper = document.getElementById('tuktak-mode-toggle');
-            if (wrapper) {
-                wrapper.classList.remove('memo-mode');
-                const optScript = wrapper.querySelector('.opt-script');
-                const optMemo = wrapper.querySelector('.opt-memo');
-                if (optScript) optScript.classList.add('active');
-                if (optMemo) optMemo.classList.remove('active');
-            }
-
-            launchTuktakView();
+            if (list?.length) startCardSession(list);
         }
 
         // 💡 [신규] 랜덤 모드 토글 함수
         function toggleRandomMode() {
+            if (currentCourseMission) return;
             isRandomMode = !isRandomMode;
             const btn = document.getElementById('btn-random-play');
             
@@ -1469,7 +1216,6 @@
             }
             
             currentCardIndex = 0; maxReachedIndex = 0;
-            if (currentTaskId) { userDB["progress_" + currentTaskId] = 0; saveDB(); }
             showCard();
         }
 
@@ -1514,7 +1260,7 @@
         let uePromptHandled = new Set();
         function isUeDay2() {
             const card = currentDeck[currentCardIndex];
-            return !!(currentTaskId && currentTaskId.includes('2일차') && card && card.badge.includes('UE'));
+            return !!card && currentCourseMission?.part.key === 'useful_mystory';
         }
         // UI M1: 성취도와 재생/녹음 버튼은 단계에 상관없이 계속 표시.
         let stackupMicEnabled = true; // M4 rollback: UI toggle removed; mic requested only by direct recording button
@@ -1582,10 +1328,6 @@
         function selectCardScore(status) {
             const card = currentDeck[currentCardIndex], key = card.ch + '_' + card.eng;
             userDB.cardStats[key] = status;
-            if (currentTaskId) {
-                maxReachedIndex = Math.max(maxReachedIndex, currentCardIndex + 1);
-                userDB['progress_' + currentTaskId] = maxReachedIndex;
-            }
             saveDB();
             const badge = document.getElementById('tuktak-status');
             badge.style.display = 'block'; badge.innerText = status;
@@ -1704,11 +1446,6 @@
             document.getElementById('eng-half').classList.add('revealed');
             document.getElementById('eng-half').onclick = null;
             if (!isAutoPlayActive) showCardStep('score');
-            if (currentTaskId) {
-                maxReachedIndex = Math.max(maxReachedIndex, currentCardIndex + 1);
-                userDB['progress_' + currentTaskId] = maxReachedIndex;
-                saveDB();
-            }
         }
 
         function showAutoPlayNotice(msg) {
@@ -2028,7 +1765,7 @@ function evalFromPopup(status) {
 
         function prevCard(e) {
             if (e) e.stopPropagation(); stopNativeAudio();
-            if (currentCardIndex > 0) { 
+            if (!finishingCourseCards && currentCardIndex > 0) {
                 currentCardIndex--; 
                 showCard(); 
             }
@@ -2036,23 +1773,21 @@ function evalFromPopup(status) {
 
 
 
-        function hasSavedJubForCard(card) {
-            if (!card || !Array.isArray(userDB.jubs)) return false;
-            const original = String(card.originalEng || card.eng || '').replace(/\s+/g, ' ').trim();
-            return userDB.jubs.some(j => {
-                if (String(j.ch) !== String(card.ch)) return false;
-                const savedOrigin = String(j.originalEng || j.eng || '').replace(/\s+/g, ' ').trim();
-                return savedOrigin === original;
-            });
-        }
-
         function advanceToNextCard() {
             uePromptHandled.add(`${currentTaskId}:${currentCardIndex}`);
-            currentCardIndex++; showCard();
+            currentCardIndex++;
+            const mission = currentCourseMission;
+            if (mission && currentCardIndex > maxReachedIndex && currentCardIndex < currentDeck.length) {
+                maxReachedIndex = currentCardIndex;
+                writeCourseField(courseField(mission, 'position'), currentCardIndex)
+                    .catch(error => diag('문장카드 이어하기 저장 실패', error.name));
+            }
+            showCard();
         }
 
 
 function nextCard(e) {
+    if (finishingCourseCards) return;
     if (e) e.stopPropagation();
     stopNativeAudio();
 
@@ -2073,15 +1808,13 @@ function nextCard(e) {
         }
     }
 
-    // 2일차 UE: 이미 같은 원본문장으로 줍줍한 이력이 있다면 자동 PASS.
-    // 한글/영어 문장을 변형해 저장했더라도 originalEng 기준으로 연결됩니다.
-    if (isUeDay2() && !uePromptHandled.has(`${currentTaskId}:${currentCardIndex}`)) {
-        if (hasSavedJubForCard(card)) {
-            uePromptHandled.add(`${currentTaskId}:${currentCardIndex}`);
-        } else {
-            document.getElementById('ue-prompt-modal').classList.add('active');
-            return;
-        }
+    // 기존 2일차 UE 줍줍 팝업 유지 (성취도 저장이 우선).
+    if (
+        isUeDay2() &&
+        !uePromptHandled.has(`${currentTaskId}:${currentCardIndex}`)
+    ) {
+        document.getElementById('ue-prompt-modal').classList.add('active');
+        return;
     }
 
     advanceToNextCard();
@@ -2091,14 +1824,36 @@ function nextCard(e) {
 
 
 
-        function finishTuktak() {
-            if (currentTaskId) { alert("🎉 일일 미션을 완료했습니다! 트래커에 'O' 표시로 기록됩니다."); userDB.completedTasks[currentTaskId] = new Date().toISOString(); delete userDB["progress_" + currentTaskId]; saveDB(); } 
-            else { alert("🔥 버닝 모드 학습을 완료했습니다!"); }
-            exitTuktak();
+        async function finishTuktak() {
+            const mission = currentCourseMission;
+            if (!mission) {
+                exitTuktak();
+                showAutoPlayNotice('툭탁 연습 완료');
+                return;
+            }
+            if (finishingCourseCards) return;
+            finishingCourseCards = true;
+            try {
+                await completeCourseStep(mission, 'cards');
+                if (currentCourseMission !== mission) return;
+                exitTuktak();
+                showAutoPlayNotice(courseMissionCompleted(mission) ? '오늘의 미션 모두 완료' : '문장카드 학습 완료');
+            } catch {
+                if (currentCourseMission !== mission) return;
+                currentCardIndex = currentDeck.length - 1;
+                showCard();
+                alert('문장카드 학습 완료를 저장하지 못했어요. 마지막 카드에서 다시 시도해 주세요.');
+            } finally {
+                finishingCourseCards = false;
+            }
         }
 
-        function exitTuktak() { 
-            diag("툭탁 종료", `route=${currentTaskId ? "mission" : "burning"}`, `lastCard=${currentCardIndex}`);
+        function exitTuktak(returnView) {
+            diag("툭탁 종료", `route=${currentTaskId ? "mission" : "practice"}`, `lastCard=${currentCardIndex}`);
+            document.getElementById('view-tuktak').classList.remove('active');
+            document.getElementById('ue-prompt-modal').classList.remove('active');
+            currentCourseMission = null;
+            currentTaskId = null;
             isRequiredMissionSession = false;
             stopNativeAudio(); isAutoPlayActive = false; autoPlayGeneration++; stopAutoPlayTimer(); updateAutoPlayAccess();
             recordingSessionId++;
@@ -2113,7 +1868,7 @@ function nextCard(e) {
             const bottomControls = document.getElementById('bottom-app-controls'); if (bottomControls) bottomControls.style.display = 'flex';
             const pdfBtn = document.getElementById('pdf-download-btn'); if (pdfBtn) pdfBtn.style.display = 'inline-block';
             const activeTabIdx = Array.from(document.querySelectorAll('.nav-tab')).findIndex(t => t.classList.contains('active'));
-            if(activeTabIdx === 0) switchView('tracker'); else if(activeTabIdx === 1) switchView('learn'); else switchView('basket');
+            switchView(returnView || ['tracker', 'learn', 'basket'][activeTabIdx] || 'tracker');
         }
 
         function updateJubButtonState() {
@@ -2226,13 +1981,12 @@ function nextCard(e) {
             const btn = document.getElementById('btn-generate-jub');
             const status = document.getElementById('jub-generation-status');
             btn.disabled = true; btn.textContent = '⏳ 생성 중...';
-            let translated = false, ipaOK = false, missingWords = [];
+            let translated = false, ipaOK = false;
             try {
-                const ipaResult = await getPartialUSIPA(eng);
-                document.getElementById('edit-ipa').value = ipaResult.ipa;
-                document.getElementById('edit-ipa').dataset.initialIpa = ipaResult.ipa;
-                ipaOK = !!ipaResult.ipa;
-                missingWords = ipaResult.unknown;
+                const ipa = await getCambridgeUSIPA(eng);
+                document.getElementById('edit-ipa').value = ipa;
+                document.getElementById('edit-ipa').dataset.initialIpa = ipa;
+                ipaOK = !!ipa;
                 // MyMemory 무료 공개 서비스에 문장이 전송되므로 비공개 정보 입력은 피하도록 안내.
                 const url = 'https://api.mymemory.translated.net/get?langpair=en|ko&q=' + encodeURIComponent(eng);
                 const response = await fetch(url, {signal:AbortSignal.timeout(10000)});
@@ -2245,7 +1999,7 @@ function nextCard(e) {
                 translated = true;
             } catch (err) { console.warn('한글/IPA 자동 생성:', err); }
             finally {
-                status.textContent = (translated ? '✅ 한글 생성' : '⚠️ 한글 번역 실패 · 직접 입력해 주세요') + ' / ' + (ipaOK ? (missingWords.length ? `⚠️ IPA 부분 생성 · 미확인: ${missingWords.join(', ')} (원문 표기)` : '✅ IPA 생성') : '⚠️ IPA 생성 실패 · 직접 입력해 주세요');
+                status.textContent = (translated ? '✅ 한글 생성' : '⚠️ 한글 번역 실패 · 직접 입력해 주세요') + ' / ' + (ipaOK ? '✅ IPA 생성' : '⚠️ IPA 미확인 · 직접 입력해 주세요');
                 btn.disabled = false; btn.textContent = '✨ 한글 / IPA 다시 생성';
             }
         }
@@ -2261,8 +2015,7 @@ function nextCard(e) {
             const newEng = document.getElementById('edit-eng').value.replace(/\s+/g, ' ').trim();
             const ipaInput = document.getElementById('edit-ipa');
             const typedIpa = ipaInput.value.trim();
-            const initialIpa = (ipaInput.dataset.initialIpa || '').trim();
-            const manualIpa = !!typedIpa && typedIpa !== initialIpa;
+            const manualIpa = !!typedIpa;
             if (!newKor || !newEng) { alert('한글과 영어를 모두 입력해주세요.'); return; }
             const btn = document.getElementById('btn-save-jub'), oldText = btn.innerText;
             btn.disabled = true; btn.innerText = '발음기호 확인 중...';
@@ -2287,9 +2040,9 @@ function nextCard(e) {
                     const card = currentDeck[currentCardIndex];
                     const original = card.originalEng.replace(/\s+/g, ' ').trim();
                     const changed = original !== newEng;
-                    const ipa = manualIpa ? typedIpa : (changed ? await getCambridgeUSIPA(newEng) : (typedIpa || card.ipa || ''));
+                    const ipa = manualIpa ? typedIpa : (changed ? await getCambridgeUSIPA(newEng) : card.ipa || '');
                     missingIpa = !ipa;
-                    userDB.jubs.push({ id:Date.now().toString(), ch:currentChStr, baseType:card.baseType || 'Unknown',
+                    userDB.jubs.push({ id:Date.now().toString(), ch:card.ch, baseType:card.baseType || 'Unknown',
                         section:card.badge + (changed ? ' (변형)' : ''), kor:newKor, eng:newEng, ipa,
                         audio:changed ? '' : card.audio || '', start:changed ? 0 : card.start || 0,
                         end:changed ? 0 : card.end || 0, originalEng:original });
@@ -2297,12 +2050,12 @@ function nextCard(e) {
                     saveDB(); closeEditModal(); updateJubButtonState();
                     if (goNext) advanceToNextCard();
                 }
-                if (missingIpa) alert('문장은 저장했지만 IPA를 만들 수 없었습니다. 필요하면 발음기호를 직접 입력해 주세요.');
+                if (missingIpa) alert('문장은 저장했지만 발음사전에서 확인되지 않는 단어가 있어 IPA는 비워뒀어요. 필요하면 직접 입력해 주세요.');
             } catch (err) { console.error('줍줍 저장 오류:', err); alert('저장 중 오류가 발생했습니다. 다시 시도해 주세요.'); }
             finally { btn.innerText = oldText; btn.disabled = false; }
         }
 
-        // 💡 M9: 단어별 발음기호를 조회하고 미등록 단어는 원문 그대로 유지합니다.
+        // 💡 CMU 미국식 단어 발음 사전 기반. 미등록 단어가 있으면 잘못된 IPA 대신 빈칸 반환.
         let ipaDictionaryPromise = null;
         function ensureIPADictionary() {
             if (typeof CMU_US_IPA !== 'undefined') return Promise.resolve();
@@ -2318,26 +2071,14 @@ function nextCard(e) {
             return ipaDictionaryPromise;
         }
 
-        async function getPartialUSIPA(sentence) {
-            await ensureIPADictionary();
-            // 외국어·숫자도 토큰으로 보존합니다. 영어 중 모르는 단어도 원문 표기.
-            // 하이픈으로 연결된 고유명사는 통째로 남겨 잘못 분절하지 않습니다.
-            const tokens = String(sentence || '').match(/[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu) || [];
-            if (!tokens.length) return { ipa: '', unknown: [], knownCount: 0 };
-            const unknown = [];
-            let knownCount = 0;
-            const readings = tokens.map(token => {
-                const word = token.toLowerCase().replace(/’/g, "'");
-                const pronunciation = /^[a-z]+(?:'[a-z]+)*$/.test(word) ? CMU_US_IPA[word] : null;
-                if (pronunciation) { knownCount++; return pronunciation; }
-                unknown.push(token);
-                return token;
-            });
-            return { ipa: '/' + readings.join(' ') + '/', unknown, knownCount };
-        }
-
         async function getCambridgeUSIPA(sentence) {
-            return (await getPartialUSIPA(sentence)).ipa;
+            await ensureIPADictionary();
+            if (/[\u3131-\uD79D]/.test(sentence) || /\d/.test(sentence)) return '';
+            const words = (sentence.toLowerCase().match(/[a-z]+(?:['’][a-z]+)*/g) || []).map(w => w.replace('’', "'"));
+            if (!words.length) return '';
+            const pronunciations = words.map(word => CMU_US_IPA[word]);
+            if (pronunciations.some(p => !p)) return '';
+            return '/' + pronunciations.join(' ') + '/';
         }
 
         function removeJubById(id, e) {
@@ -2386,7 +2127,7 @@ function nextCard(e) {
         function uePromptYes() {
             const card = currentDeck[currentCardIndex];
             const exists = userDB.jubs.some(j => j.ch === card.ch && j.originalEng === card.originalEng && j.eng === card.originalEng);
-            if (!exists) userDB.jubs.push({ id: Date.now().toString(), ch: currentChStr, baseType: card.baseType || 'Unknown', section: card.badge, kor: card.kor, eng: card.originalEng, ipa: card.ipa || '', audio: card.audio || '', start: card.start || 0, end: card.end || 0, originalEng: card.originalEng });
+            if (!exists) userDB.jubs.push({ id: Date.now().toString(), ch: card.ch, baseType: card.baseType || 'Unknown', section: card.badge, kor: card.kor, eng: card.originalEng, ipa: card.ipa || '', audio: card.audio || '', start: card.start || 0, end: card.end || 0, originalEng: card.originalEng });
             saveDB(); document.getElementById('ue-prompt-modal').classList.remove('active'); advanceToNextCard();
         }
         function uePromptModify() {
@@ -2514,88 +2255,6 @@ function nextCard(e) {
             }
         }
 	
-	// 📆 월~일 요일 기준의 진짜 달력 형태로 중첩 과제를 조망하는 함수
-        function openScheduleModal() {
-            const grid = document.getElementById('schedule-calendar-grid');
-            
-            // 1. 전체 미션 날짜 매핑 맵 생성 (날짜별로 과제들을 배열로 담음)
-            let scheduleMap = {};
-            let startDate = new Date("2026-10-26T12:00:00"); // 스터디 시작일 (월요일)
-
-            for(let ch=1; ch<=12; ch++) {
-                let chStr = ch < 10 ? '0'+ch : ''+ch;
-                let chStartOffset = (ch - 1) * 2;
-
-                Object.keys(taskOffsets).forEach(dayLabel => {
-                    let reqDays = chStartOffset + taskOffsets[dayLabel];
-                    let uiInfo = taskLabels[dayLabel];
-
-                    let missionDate = new Date(startDate);
-                    let addedDays = 0;
-                    while (addedDays < reqDays) {
-                        missionDate.setDate(missionDate.getDate() + 1);
-                        if (missionDate.getDay() !== 0 && missionDate.getDay() !== 6) addedDays++;
-                    }
-
-                    // 날짜를 'MM/DD' 키로 변환
-                    let dateKey = `${missionDate.getMonth()+1}/${missionDate.getDate()}`;
-                    if (!scheduleMap[dateKey]) scheduleMap[dateKey] = [];
-                    
-                    scheduleMap[dateKey].push({
-                        text: `[${uiInfo.name}] CH ${chStr}`,
-                        rawDate: missionDate.getTime()
-                    });
-                });
-            }
-
-            // 2. 월~일 기준 테이블 HTML 구조 생성
-            let html = '<table style="width:100%; border-collapse:collapse; text-align:left; font-size:12px; table-layout:fixed;">';
-            html += '<tr style="background:#f8f9fa; color:#495057; font-weight:800; text-align:center;">' +
-                    '<th style="padding:10px; border:1px solid #dee2e6;">월</th>' +
-                    '<th style="padding:10px; border:1px solid #dee2e6;">화</th>' +
-                    '<th style="padding:10px; border:1px solid #dee2e6;">수</th>' +
-                    '<th style="padding:10px; border:1px solid #dee2e6;">목</th>' +
-                    '<th style="padding:10px; border:1px solid #dee2e6;">금</th>' +
-                    '<th style="padding:10px; border:1px solid #dee2e6; color:#fa5252;">토</th>' +
-                    '<th style="padding:10px; border:1px solid #dee2e6; color:#fa5252;">일</th>' +
-                    '</tr>';
-
-            // 달력 시작일(10월 26일 월요일)부터 6주간(42일) 렌더링
-            let drawDate = new Date("2026-10-26T12:00:00");
-
-            for (let week = 0; week < 6; week++) {
-                html += '<tr>';
-                for (let day = 1; day <= 7; day++) {
-                    let dateKey = `${drawDate.getMonth()+1}/${drawDate.getDate()}`;
-                    let dayTasks = scheduleMap[dateKey] || [];
-                    
-                    let dayOfWeek = drawDate.getDay(); // 0:일, 6:토
-                    let isWeekend = (dayOfWeek === 0 || dayOfWeek === 6);
-                    let bg = isWeekend ? '#fbfbfc' : '#ffffff';
-                    let dateColor = isWeekend ? '#fa5252' : '#495057';
-
-                    // 중첩된 과제 배지 생성 (여러 개면 세로로 차곡차곡 쌓임)
-                    let taskHtml = dayTasks.map(t => `
-                        <div style="margin-top:3px; font-weight:700; color:#1d4ed8; background:#eef4ff; border:1px solid #d0e1fd; padding:3px 5px; border-radius:6px; font-size:11px; word-break:keep-all;">
-                            ${t.text}
-                        </div>
-                    `).join('');
-
-                    html += `<td style="border:1px solid #dee2e6; padding:6px; vertical-align:top; background:${bg}; height:105px;">
-                        <div style="font-weight:800; color:${dateColor}; margin-bottom:4px; text-align:right; font-size:11px;">${dateKey}</div>
-                        <div style="max-height:75px; overflow-y:auto;">${taskHtml}</div>
-                    </td>`;
-
-                    drawDate.setDate(drawDate.getDate() + 1);
-                }
-                html += '</tr>';
-            }
-            html += '</table>';
-
-            grid.innerHTML = html;
-            document.getElementById('schedule-modal').classList.add('active');
-        }
-
         function closeScheduleModal() {
             document.getElementById('schedule-modal').classList.remove('active');
         }

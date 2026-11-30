@@ -127,7 +127,7 @@
     <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="style.css?v=rollback-m4b">
+    <link rel="stylesheet" href="style.css?v=course-20261207">
 
 
 </head>
@@ -157,7 +157,7 @@
     <!-- 탭 네비게이션 -->
     <div class="nav-tabs">
         <div class="nav-tab active" onclick="switchView('tracker')">📅 진도 트래커</div>
-        <div class="nav-tab" onclick="switchView('learn')">📚 학습</div>
+        <div class="nav-tab" onclick="switchView('learn')">🎙️ 툭탁</div>
         <div class="nav-tab" onclick="switchView('basket')">🧺 줍줍</div>
     </div>
 
@@ -208,28 +208,21 @@
             <div id="todo-list-container" class="todo-list"></div>
             <div class="section-header" style="justify-content: space-between;">
                 <div style="display:flex; align-items:baseline; gap:8px;">
-                    <h2>📊 StackUp Tracker</h2><span class="sub-text">(5회 누적)</span>
+                    <h2>챕터별 도장깨기</h2>
                 </div>
                 <button onclick="openScheduleModal()" style="background:#eef4ff; border:1px solid #4dabf7; color:#1d4ed8; padding:6px 12px; border-radius:8px; font-weight:800; cursor:pointer; font-size:13px;">
     <i class="far fa-calendar-alt"></i> 스케줄 보기
 </button>
-            </div>
-            <div class="schedule-info-box">
-                <div class="schedule-info-line">💡 1일차-MS/RC 본문 학습</div>
-                <div class="schedule-info-line">💡 2일차-UE을 줍줍/변형 학습</div>
-                <div class="schedule-info-line">💡 3일차-MS/RC 본문이 달달달 나오는지 확인</div>
-                <div class="schedule-info-line">💡 4일차-UE의 줍줍/변형 문장이 달달달 나오는지 확인</div>
-                <div class="schedule-info-line">💡 5일차-MS/RC/UE줍줍 모두 달달달 나오는지 확인</div>
             </div>
             <div id="tracker-grid"></div>
         </div>
 
         <!-- 2. 학습 뷰 -->
         <div id="view-learn" class="view-section">
-            <div class="section-header"><h2>📚 챕터별 전체 학습</h2></div>
-            <div class="schedule-info-box" style="margin-bottom: 16px;">
-                <div class="schedule-info-line">💡 표시된 숫자를 눌러 <b>해당챕터의 문장들</b>을 확인하세요!</div>
-            </div>
+            <div class="section-header"><h2>툭탁 연습 세팅</h2></div>
+            <div id="course-practice-setup"></div>
+            <details class="course-study-stats">
+                <summary>챕터별 성취도</summary>
             <div class="stats-table-wrapper">
                 <table class="stats-table">
                     <thead><tr><th>CH</th><th>파트</th><th>전체</th><th>술술</th><th>버벅</th><th>막힘</th></tr></thead>
@@ -251,7 +244,10 @@
                 </div>
                 <div class="list-wrapper" id="learn-list-wrapper"></div>
             </div>
+            </details>
         </div>
+
+        <section id="view-part-study" class="view-section" aria-label="파트 학습"></section>
 
         <!-- 3. 줍줍(장바구니) 뷰 -->
         <div id="view-basket" class="view-section">
@@ -603,6 +599,7 @@
     </div>
 
 
-    <script src="app.js?v=rollback-m4b"></script>
+    <script src="course.js?v=course-20261207"></script>
+    <script src="app.js?v=course-20261207"></script>
 </body>
 </html>
