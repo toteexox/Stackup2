@@ -1467,10 +1467,6 @@ html { background: #edf4ff; }
 body:is(.mission-study, .mission-quiz, .tracker-study, :has(#quiz-play-area[style*="display: block"])) .main-content > .sticky-header {
     display: none !important;
 }
-.focused-study-actions { display: none; }
-body:is(.mission-study, .tracker-study) .focused-study-actions {
-    display: flex; justify-content: flex-end; padding: 4px 12px 0;
-}
 #main-scroll-area { min-height: 0; }
 @media (max-width: 640px) {
     #quiz-play-area .quiz-split-card, #quiz-play-area .stack-quiz-card .quiz-split-card {
