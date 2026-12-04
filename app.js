@@ -333,11 +333,15 @@ function missionDeadline(date) {
     return utcDay(date) + DAY_MS - KST_OFFSET + MISSION_GRACE_MS;
 }
 
+function missionCompletionTimes(date, day) {
+    return date === FIRST_MISSION ? [day?.recordedAt] : [day?.recordedAt, day?.review?.completedAt];
+}
+
 function missionCertification(date, now) {
     if (!SCHEDULE.has(date)) return '';
     const day = missionState.days?.[date];
     const deadline = missionDeadline(date);
-    const completedOnTime = [day?.recordedAt, day?.review?.completedAt].every(time => Date.parse(time) <= deadline);
+    const completedOnTime = missionCompletionTimes(date, day).every(time => Date.parse(time) <= deadline);
     if (completedOnTime) return 'complete';
     return now >= deadline ? 'missed' : '';
 }
@@ -432,12 +436,14 @@ function renderStackUpHome() {
             button.disabled = !progressReady;
             const details = element('div', 'home-mission-copy');
             let reviewSummary = '';
+            let resumeReview = false;
             let backlogRecommendation;
             details.append(element('span', 'home-mission-kicker', detail), element('strong', '', title));
             if (index === 1 && progressReady) {
                 const { keys, candidateCount, existing, settings } = cumulativeReviewPlan(date, priorCards(date));
                 backlogRecommendation = recommendReviewSettings(date, candidateCount - keys.length, settings);
                 const done = keys.filter(key => existing?.done?.[key]).length;
+                resumeReview = done > 0 && done < keys.length && !completedAt;
                 const counts = `전체 복습 대상 ${candidateCount}장 · 오늘 학습 ${keys.length}장`;
                 const progress = done ? ` · 완료 ${done}장` : '';
                 const deferred = candidateCount > keys.length ? ` · 한도로 밀림 ${candidateCount - keys.length}장` : '';
@@ -451,7 +457,7 @@ function renderStackUpHome() {
                 }).format(new Date(completedAt));
                 details.append(element('span', 'home-mission-time', time + ' (KST) 완료'));
             }
-            const state = element('span', 'home-mission-state', completedAt ? '' : '미션 시작');
+            const state = element('span', 'home-mission-state', completedAt ? '' : resumeReview ? '이어하기' : '미션 시작');
             if (completedAt) {
                 state.setAttribute('aria-hidden', 'true');
                 button.title = '완료한 미션 다시 하기';
@@ -464,16 +470,12 @@ function renderStackUpHome() {
             button.append(details, state);
             board.append(button);
             if (backlogRecommendation) {
-                const { nextLimit, lowerRetention, days } = backlogRecommendation;
+                const { days, severe, deferred } = backlogRecommendation;
                 const suggestion = element('aside', 'review-limit-recommendation');
-                const options = element('div', 'review-backlog-options');
-                if (nextLimit) options.append(missionButton(
-                    `하루 한도 ${nextLimit}장으로 ›`, 'study-action', () => openReviewSettings({ limit: nextLimit })
-                ));
-                if (lowerRetention) options.append(missionButton(
-                    `목표 기억률 ${lowerRetention}%로 ›`, 'study-action', () => openReviewSettings({ retention: lowerRetention })
-                ));
-                suggestion.append(element('p', '', `최근 7일 중 ${days}일에 복습 카드가 밀렸어요.`), options);
+                const options = buildReviewBacklogOptions(backlogRecommendation);
+                const message = severe ? `한도로 밀린 카드가 ${deferred}장이에요.` : `최근 7일 중 ${days}일에 복습 카드가 밀렸어요.`;
+                suggestion.append(element('p', '', message), options);
+                if (severe) scheduleReviewBacklogNotice(date, backlogRecommendation, message);
                 board.append(suggestion);
             }
         }
@@ -510,17 +512,17 @@ function renderStackUpHome() {
     audio.hidden = !clip;
     audio.replaceChildren();
     if (clip) {
-        const image = recordingMission && recordingDay?.recordedAt && recordingDay.review?.completedAt
+        const image = recordingMission && missionCompletionTimes(recordingDate, recordingDay).every(Boolean)
             ? (clip.certificationImage ||= makeCertificationImage(recordingMission, recordingDay)) : null;
         const share = missionButton('공유하기', 'study-action mission-share-button', () => {
             if (image) return shareCertification(clip, image);
             return shareRecordingFile(clip, document.getElementById('home-mission-notice'));
         });
-        share.setAttribute('aria-label', image ? '녹음과 인증 이미지 공유하기' : '오늘 녹음 공유하기');
+        share.setAttribute('aria-label', image ? '인증 이미지와 녹음 공유하기' : '오늘 녹음 공유하기');
         const icon = element('span', 'mission-share-icon', '↑');
         icon.setAttribute('aria-hidden', 'true');
         share.prepend(icon);
-        audio.append(share, missionButton('음성 파일 저장', 'study-action', () => downloadProgressRecording(clip)));
+        audio.append(share, missionButton('음성 파일 저장', 'study-action', () => downloadMissionFile(clip)));
     }
 
     tracker.replaceChildren();
@@ -784,8 +786,8 @@ function makeCertificationImage(mission, day) {
     ctx.fillStyle = '#1557bc';
     ctx.font = 'bold 30px sans-serif';
     ctx.fillText('✓ 오늘 진도 녹음', 68, 305);
-    ctx.fillText('✓ 누적 복습', 68, 363);
-    if (Math.max(Date.parse(day.recordedAt), Date.parse(day.review.completedAt)) > utcDay(mission.date) + DAY_MS - KST_OFFSET + MISSION_GRACE_MS) {
+    if (mission.date !== FIRST_MISSION) ctx.fillText('✓ 누적 복습', 68, 363);
+    if (missionCompletionTimes(mission.date, day).some(time => Date.parse(time) > missionDeadline(mission.date))) {
         ctx.fillStyle = '#785344';
         ctx.font = '23px sans-serif';
         ctx.fillText('마감 이후 완료', 68, 416);
@@ -798,7 +800,7 @@ function makeCertificationImage(mission, day) {
 }
 
 async function shareCertification(clip, image) {
-    const files = [clip.file, image.file];
+    const files = [image.file, clip.file];
     try {
         if (navigator.share && navigator.canShare?.({ files })) {
             await navigator.share({ files });
@@ -808,11 +810,16 @@ async function shareCertification(clip, image) {
         if (error.name === 'AbortError') return;
     }
     const notice = document.getElementById('home-mission-notice');
-    notice.textContent = '이 기기에서 두 파일을 함께 공유하기 어려워요. 음성 파일과 인증 이미지를 각각 저장해 카카오톡에 첨부해 주세요.';
+    const actions = element('div', 'study-actions');
+    actions.append(
+        missionButton('1. 인증 사진 저장', 'study-action', () => downloadMissionFile(image)),
+        missionButton('2. 음성 파일 저장', 'study-action', () => downloadMissionFile(clip))
+    );
+    notice.replaceChildren(element('p', '', '사진과 음성을 순서대로 저장한 뒤 첨부해 주세요.'), actions);
     notice.hidden = false;
 }
 
-function downloadProgressRecording(clip) {
+function downloadMissionFile(clip) {
     const link = element('a');
     const href = clip.url || URL.createObjectURL(clip.file);
     link.href = href;
@@ -836,7 +843,7 @@ async function shareRecordingFile(clip, status) {
         status.textContent = '카카오톡에서 내려받은 음성 파일을 첨부해 주세요.';
         status.hidden = false;
     }
-    downloadProgressRecording(clip);
+    downloadMissionFile(clip);
 }
 
 function priorCards(date) {
@@ -876,7 +883,8 @@ function recommendReviewSettings(date, todayDeferred, todaySettings) {
         if (day < since || day >= date || !SCHEDULE.has(day)) continue;
         if (matches(entry?.review?.settings) && entry.review.deferredCount > 0) days++;
     }
-    return days >= 3 ? { nextLimit, lowerRetention, days } : null;
+    const severe = matches(todaySettings) && todayDeferred >= limit;
+    return days >= 3 || severe ? { nextLimit, lowerRetention, days, severe, deferred: todayDeferred } : null;
 }
 
 
@@ -910,13 +918,79 @@ function renderReviewIntervalExamples() {
     }
 }
 
-function openReviewSettings(recommendation = {}) {
+function buildReviewBacklogOptions({ nextLimit, lowerRetention }, beforeOpen = () => {}) {
+    const options = element('div', 'review-backlog-options');
+    if (nextLimit) options.append(missionButton(`하루 한도 ${nextLimit}장으로 ›`, 'study-action', () => {
+        beforeOpen();
+        openReviewRecommendation({ limit: nextLimit });
+    }));
+    if (lowerRetention) options.append(missionButton(`목표 기억률 ${lowerRetention}%로 ›`, 'study-action', () => {
+        beforeOpen();
+        openReviewRecommendation({ retention: lowerRetention });
+    }));
+    return options;
+}
+
+function scheduleReviewBacklogNotice(date, recommendation, message) {
+    const uid = currentUserUid;
+    const key = `stackup.backlog.${testMode ? 'test' : 'live'}.${uid}`;
+    setTimeout(() => {
+        if (uid !== currentUserUid || sessionStorage.getItem(key) === date ||
+            !document.body.classList.contains('stack-home') || document.querySelector('dialog[open]')) return;
+        const dialog = document.getElementById('review-backlog-dialog');
+        document.getElementById('review-backlog-message').textContent = message;
+        document.getElementById('review-backlog-choices').replaceChildren(
+            buildReviewBacklogOptions(recommendation, () => dialog.close())
+        );
+        dialog.showModal();
+        sessionStorage.setItem(key, date);
+    }, 0);
+}
+
+const reviewRecommendationDialog = document.getElementById('review-recommendation-dialog');
+let pendingReviewRecommendation;
+
+function openReviewRecommendation(change) {
+    if (!progressReady || reviewRecommendationDialog.open) return;
+    pendingReviewRecommendation = change;
+    const settings = getReviewSettings(missionState.reviewSettings);
+    document.getElementById('review-recommendation-text').textContent = change.limit
+        ? `하루 복습 한도를 ${settings.limit}장에서 ${change.limit}장으로 바꿀까요? 새 복습 목록부터 적용돼요.`
+        : `목표 기억률을 ${settings.retention}%에서 ${change.retention}%로 바꿀까요? 저장된 복습일은 해당 카드를 다음에 평가할 때 갱신돼요.`;
+    reviewRecommendationDialog.querySelector('[role=alert]').textContent = '';
+    reviewRecommendationDialog.showModal();
+}
+
+reviewRecommendationDialog.addEventListener('cancel', event => {
+    if (reviewRecommendationDialog.querySelector('[type=submit]').disabled) event.preventDefault();
+});
+
+async function saveReviewRecommendation(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const change = pendingReviewRecommendation;
+    if (!change || !progressReady || form.querySelector('[type=submit]').disabled) return;
+    setSettingsFormBusy(form, true);
+    try {
+        await updateMissionState(state => ({
+            stackUpHome: { reviewSettings: getReviewSettings({ ...getReviewSettings(state.reviewSettings), ...change }) }
+        }));
+        reviewRecommendationDialog.close();
+        showAppNotice('복습 설정을 저장했어요.');
+    } catch (error) {
+        form.querySelector('[role=alert]').textContent = error.message || '저장하지 못했어요. 다시 시도해 주세요.';
+    } finally {
+        setSettingsFormBusy(form, false);
+    }
+}
+
+function openReviewSettings() {
     const { limit, retention } = getReviewSettings(missionState.reviewSettings);
-    document.querySelector(`input[name="review-retention"][value="${recommendation.retention ?? retention}"]`).checked = true;
+    document.querySelector(`input[name="review-retention"][value="${retention}"]`).checked = true;
     document.getElementById('review-settings-error').textContent = '';
     renderReviewIntervalExamples();
     document.getElementById('review-settings-dialog').showModal();
-    document.querySelector(`input[name="review-limit"][value="${recommendation.limit ?? closestReviewLimit(limit)}"]`).checked = true;
+    document.querySelector(`input[name="review-limit"][value="${closestReviewLimit(limit)}"]`).checked = true;
 }
 
 async function saveReviewSettings(event) {
@@ -1299,7 +1373,7 @@ function openMemberAdmin() {
         showAppNotice('Firebase의 관리자 UID와 Firestore 규칙을 확인해 주세요.');
         return;
     }
-    document.getElementById('admin-create').hidden = testMode;
+    document.getElementById('admin-create-panel').hidden = testMode;
     document.getElementById('admin-open-test').hidden = testMode;
     document.getElementById('admin-test-note').hidden = !testMode;
     adminDialog.showModal();
@@ -1330,14 +1404,16 @@ function renderAdminMembers() {
         const name = data.userId || data.email || (document.id === currentUserUid ? 'Raina' : '이름 미등록 회원');
         if (!(name + ' ' + (data.email || '') + ' ' + document.id).toLowerCase().includes(search)) continue;
         const days = data.stackUpHome?.days || {};
-        const completed = Object.values(days).filter(day => day?.recordedAt && day.review?.completedAt).length;
+        const completed = Object.entries(days).filter(([date, day]) => SCHEDULE.has(date) && missionCompletionTimes(date, day).every(Boolean)).length;
         const ratings = Object.values(data.cardStats || {}).filter(rating => ['술술', '버벅', '막힘'].includes(rating)).length;
         const jubs = Array.isArray(data.jubs) ? data.jubs.length : 0;
         const memos = Object.values(data.cardMemos || {}).filter(Boolean).length;
         const review = days[kstDay(Date.now())]?.review;
         const row = element('article', 'admin-member');
-        row.append(element('strong', '', document.id === currentUserUid ? name + ' (관리자)' : name),
-            element('p', '', `미션 완료 ${completed}일 · 평가 ${ratings}장 · 줍줍 ${jubs}장 · 메모 ${memos}개`));
+        const metrics = element('div', 'admin-member-metrics');
+        metrics.append(element('span', '', `📚 평가 ${ratings}장`), element('span', '', `🎯 미션 완료 ${completed}일`),
+            element('span', '', `🧺 줍줍 ${jubs}장`), element('span', '', `📝 메모 ${memos}개`));
+        row.append(element('strong', '', '👤 ' + (document.id === currentUserUid ? name + ' (관리자)' : name)), metrics);
         if (Array.isArray(review?.keys)) {
             const done = review.keys.filter(key => review.done?.[key]).length;
             row.append(element('p', '', `오늘 누적복습 ${done}/${review.keys.length}장`));
@@ -4069,8 +4145,7 @@ function requestRatingBeforeNext(card) {
         if (!saved || dailyReview !== session || quizPlayArea.style.display !== 'block') return;
         if (session?.kind === 'jubReview') {
             await completeJubReview();
-        } else if (!session
-            && quizPool[currentQuizIndex] === card) navigateQuiz(1);
+        } else if (quizPool[currentQuizIndex] === card) navigateQuiz(1);
     }, { once: true });
     quizRatingDialog.showModal();
 }
@@ -4309,7 +4384,7 @@ function navigateQuiz(dir, isAuto = false) {
                 await scoreJubDailyReview(dailyReview, card, status);
                 return true;
             }
-            if (dailyReview) { await scoreDailyReview(dailyReview, card, status); return; }
+            if (dailyReview) { await scoreDailyReview(dailyReview, card, status); return true; }
             await saveSentenceStatusToCloud(card, status);
             if (quizPool[currentQuizIndex] !== card || !button.isConnected) return;
             updateQuizStatusBadge(document.getElementById('quiz-status-badge'), status);

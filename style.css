@@ -1506,3 +1506,14 @@ body:is(.mission-study, .mission-quiz, .tracker-study, :has(#quiz-play-area[styl
 .review-limit-recommendation p { margin: 0; }
 
 .review-backlog-options { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.review-backlog-content { display: grid; gap: 10px; padding: 18px; }
+.review-backlog-content > button { justify-self: end; }
+#member-admin { width: min(calc(100% - 24px), 960px); max-height: min(88dvh, 850px); background: #fff; }
+#admin-create-panel { padding: 0; overflow: hidden; }
+#admin-create-panel summary { display: block; padding: 14px; text-align: center; cursor: pointer; color: #1d4ed8; font-weight: 800; background: #edf4ff; }
+#admin-create-panel form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; }
+#admin-create-panel label { margin: 0; }
+#member-admin .admin-task[aria-label="기존 회원"] { padding-inline: 0; border: 0; background: transparent; }
+#member-admin .admin-member { margin-top: 10px; padding: 14px; border: 0; border-radius: 12px; background: #f0f3f6; }
+.admin-member-metrics { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; color: #243c60; font-size: 14px; font-weight: 700; }

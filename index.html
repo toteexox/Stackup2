@@ -467,6 +467,27 @@
     </form>
 </dialog>
 
+<dialog id="review-backlog-dialog" class="quiz-tool-dialog" aria-labelledby="review-backlog-title">
+    <div class="review-backlog-content">
+        <h2 id="review-backlog-title">밀린 복습 카드</h2>
+        <p id="review-backlog-message"></p>
+        <div id="review-backlog-choices"></div>
+        <button type="button" class="study-action" onclick="this.closest('dialog').close()" autofocus>나중에</button>
+    </div>
+</dialog>
+
+<dialog id="review-recommendation-dialog" class="quiz-tool-dialog" aria-labelledby="review-recommendation-title">
+    <form onsubmit="saveReviewRecommendation(event)">
+        <h2 id="review-recommendation-title">복습 설정 변경</h2>
+        <p id="review-recommendation-text"></p>
+        <p role="alert"></p>
+        <div class="study-actions">
+            <button type="button" class="study-action" onclick="this.closest('dialog').close()">취소</button>
+            <button type="submit" class="study-action">저장</button>
+        </div>
+    </form>
+</dialog>
+
 <dialog id="review-settings-dialog" class="mypage-dialog" aria-labelledby="review-settings-title">
     <form class="review-settings-form" onsubmit="saveReviewSettings(event)">
         <h2 id="review-settings-title">복습 설정</h2>
@@ -511,9 +532,6 @@
             <button class="status-badge-btn bb" value="버벅">버벅</button>
             <button class="status-badge-btn bg" value="막힘">막힘</button>
         </div>
-        <div class="study-actions">
-            <button class="study-action" value="cancel" autofocus>취소</button>
-        </div>
     </form>
 </dialog>
 
@@ -550,17 +568,19 @@
 
 <dialog id="member-admin" aria-labelledby="member-admin-heading">
     <div class="admin-heading">
-        <h2 id="member-admin-heading">회원 관리</h2>
-        <button type="button" class="study-action" onclick="document.getElementById('member-admin').close()">닫기</button>
+        <h2 id="member-admin-heading">👑 관리자 회원 관리</h2>
+        <button type="button" class="study-action" onclick="document.getElementById('member-admin').close()">← 돌아가기</button>
     </div>
     <button type="button" id="admin-open-test" class="study-action" onclick="switchTestMode(true)">날짜 테스트 열기</button>
     <p id="admin-test-note" hidden>테스트 모드에서는 회원 현황을 볼 수 있어요. 계정을 관리하려면 테스트 모드를 종료해 주세요.</p>
-    <form id="admin-create" class="admin-task">
-        <h3>신규 회원</h3>
-        <label for="admin-new-id">아이디 또는 이메일</label>
-        <input id="admin-new-id" required maxlength="254" autocomplete="off">
-        <button class="study-action" type="submit">계정 만들기</button>
-    </form>
+    <details id="admin-create-panel" class="admin-task">
+        <summary>＋ 신규회원</summary>
+        <form id="admin-create">
+            <label for="admin-new-id">아이디 또는 이메일</label>
+            <input id="admin-new-id" required maxlength="254" autocomplete="off">
+            <button class="study-action" type="submit">계정 만들기</button>
+        </form>
+    </details>
     <p id="admin-message" role="status"></p>
     <div id="admin-credential" hidden>
         <label for="admin-temporary-password">임시 비밀번호</label>
@@ -568,7 +588,7 @@
     </div>
     <section class="admin-task" aria-label="기존 회원">
         <div class="admin-heading">
-            <h3>기존 회원</h3>
+            <h3>👥 회원 목록 및 학습 현황</h3>
             <button class="study-action" type="button" onclick="loadAdminMembers()">새로고침</button>
         </div>
         <label for="admin-filter">불러온 회원 검색</label>
