@@ -1481,3 +1481,28 @@ body:is(.mission-study, .mission-quiz, .tracker-study, :has(#quiz-play-area[styl
         padding: 22px 14px 52px !important; overflow: visible;
     }
 }
+
+/* Offer WebKit a status-bar color without painting over the app or taking layout space. */
+.ios-pwa-status-surface { display: none; }
+@media (display-mode: standalone) {
+    @supports (-webkit-touch-callout: none) and ((background-clip: text) or (-webkit-background-clip: text)) {
+        .ios-pwa-status-surface {
+            display: block;
+            position: fixed;
+            inset: 0 0 auto;
+            height: 12px;
+            z-index: 10000;
+            pointer-events: none;
+            background-color: #edf4ff;
+            -webkit-background-clip: text;
+            background-clip: text;
+        }
+    }
+}
+
+.quiz-status-badge[data-status="미평가"] { background: #e9ecef; color: #495057; }
+
+.review-limit-recommendation { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 8px 12px; border-radius: 10px; color: #254b82; background: #eaf2ff; font-size: 13px; }
+.review-limit-recommendation p { margin: 0; }
+
+.review-backlog-options { display: flex; flex-wrap: wrap; gap: 6px; }

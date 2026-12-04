@@ -432,11 +432,13 @@ function renderStackUpHome() {
             button.disabled = !progressReady;
             const details = element('div', 'home-mission-copy');
             let reviewSummary = '';
+            let backlogRecommendation;
             details.append(element('span', 'home-mission-kicker', detail), element('strong', '', title));
             if (index === 1 && progressReady) {
-                const { keys, candidateCount, existing } = cumulativeReviewPlan(date, priorCards(date));
+                const { keys, candidateCount, existing, settings } = cumulativeReviewPlan(date, priorCards(date));
+                backlogRecommendation = recommendReviewSettings(date, candidateCount - keys.length, settings);
                 const done = keys.filter(key => existing?.done?.[key]).length;
-                const counts = `복습 대상 ${candidateCount}장 · 오늘 학습 ${keys.length}장`;
+                const counts = `전체 복습 대상 ${candidateCount}장 · 오늘 학습 ${keys.length}장`;
                 const progress = done ? ` · 완료 ${done}장` : '';
                 const deferred = candidateCount > keys.length ? ` · 한도로 밀림 ${candidateCount - keys.length}장` : '';
                 reviewSummary = counts + progress + deferred;
@@ -461,6 +463,19 @@ function renderStackUpHome() {
             }
             button.append(details, state);
             board.append(button);
+            if (backlogRecommendation) {
+                const { nextLimit, lowerRetention, days } = backlogRecommendation;
+                const suggestion = element('aside', 'review-limit-recommendation');
+                const options = element('div', 'review-backlog-options');
+                if (nextLimit) options.append(missionButton(
+                    `하루 한도 ${nextLimit}장으로 ›`, 'study-action', () => openReviewSettings({ limit: nextLimit })
+                ));
+                if (lowerRetention) options.append(missionButton(
+                    `목표 기억률 ${lowerRetention}%로 ›`, 'study-action', () => openReviewSettings({ retention: lowerRetention })
+                ));
+                suggestion.append(element('p', '', `최근 7일 중 ${days}일에 복습 카드가 밀렸어요.`), options);
+                board.append(suggestion);
+            }
         }
     }
 
@@ -848,6 +863,23 @@ function getReviewSettings(settings, preserveSessionSettings = false) {
 
 const REVIEW_LIMITS = [30, 35, 40, 45, 50];
 
+function recommendReviewSettings(date, todayDeferred, todaySettings) {
+    const { limit, retention } = getReviewSettings(missionState.reviewSettings);
+    const nextLimit = REVIEW_LIMITS.find(option => option > limit);
+    const lowerRetention = REVIEW_RETENTIONS.findLast(option => option < retention);
+    if (!nextLimit && !lowerRetention) return null;
+
+    const matches = settings => settings?.limit === limit && settings.retention === retention;
+    const since = isoDay(utcDay(date) - 6 * DAY_MS);
+    let days = matches(todaySettings) && todayDeferred > 0 ? 1 : 0;
+    for (const [day, entry] of Object.entries(missionState.days || {})) {
+        if (day < since || day >= date || !SCHEDULE.has(day)) continue;
+        if (matches(entry?.review?.settings) && entry.review.deferredCount > 0) days++;
+    }
+    return days >= 3 ? { nextLimit, lowerRetention, days } : null;
+}
+
+
 function reviewLimitValue() {
     return Number(document.querySelector('input[name="review-limit"]:checked').value);
 }
@@ -878,13 +910,13 @@ function renderReviewIntervalExamples() {
     }
 }
 
-function openReviewSettings() {
+function openReviewSettings(recommendation = {}) {
     const { limit, retention } = getReviewSettings(missionState.reviewSettings);
-    document.querySelector(`input[name="review-retention"][value="${retention}"]`).checked = true;
+    document.querySelector(`input[name="review-retention"][value="${recommendation.retention ?? retention}"]`).checked = true;
     document.getElementById('review-settings-error').textContent = '';
     renderReviewIntervalExamples();
     document.getElementById('review-settings-dialog').showModal();
-    document.querySelector(`input[name="review-limit"][value="${closestReviewLimit(limit)}"]`).checked = true;
+    document.querySelector(`input[name="review-limit"][value="${recommendation.limit ?? closestReviewLimit(limit)}"]`).checked = true;
 }
 
 async function saveReviewSettings(event) {
@@ -3767,9 +3799,9 @@ function resetQuizSetup() {
 
 function updateQuizStatusBadge(badge, status) {
     if (!badge) return;
-    badge.hidden = !status;
-    badge.textContent = status || '';
-    badge.dataset.status = status || '';
+    const label = status || '미평가';
+    badge.textContent = label;
+    badge.dataset.status = label;
 }
 
 function renderQuizCard() {
@@ -3794,10 +3826,11 @@ function renderQuizCard() {
     const jubReview = dailyReview?.kind === 'jubReview';
     const reviewDone = jubReview || dailyReview?.practiceOnly ? dailyReview.done : dailyReview && missionState.days?.[dailyReview.date]?.review?.done;
     const alreadyReviewed = !!reviewDone?.[progressKey];
-    const activeRating = dailyReview
-        ? dailyReview.ratings?.[progressKey] || (!jubReview && (
-            (!dailyReview.practiceOnly && missionState.days?.[dailyReview.date]?.review?.ratings?.[progressKey]) || savedStatus))
-        : savedStatus;
+    const missionRating = alreadyReviewed
+        ? dailyReview?.ratings?.[progressKey] || missionState.days?.[dailyReview.date]?.review?.ratings?.[progressKey]
+        : null;
+    const activeRating = dailyReview ? missionRating : savedStatus;
+    const displayedRating = activeRating || savedStatus;
     const currentSpeed = parseFloat(localStorage.getItem('stackup_v2_speed')) || 1.0;
     const getSpeedClass = (s) => currentSpeed === s ? 'active' : '';
 
@@ -3841,7 +3874,7 @@ function renderQuizCard() {
                     : `<button class="quiz-close" type="button" onclick="closeQuizCard()" aria-label="${closeLabel}">×</button>`}
             </div>
             ${!dailyReview ? `<div class="quiz-card-meta-row quiz-tools-row">
-                <div class="quiz-status-badge" id="quiz-status-badge" hidden></div>
+                <div class="quiz-status-badge" id="quiz-status-badge"></div>
                 <div class="quiz-card-tools">
                     <div class="quiz-script-switch${quizMemoMode ? ' memo-mode' : ''}" role="group" aria-label="카드 보기">
                         <span class="quiz-switch-slider" aria-hidden="true"></span>
@@ -3855,7 +3888,7 @@ function renderQuizCard() {
                         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M1 11v4m22-4v4m-15-3h.1m7.9 0h.1M9 16h6"/></svg>
                     </button>
                 </div>
-            </div>` : activeRating ? '<div class="quiz-card-meta-row"><div class="quiz-status-badge" id="quiz-status-badge" hidden></div></div>' : ''}
+            </div>` : '<div class="quiz-card-meta-row"><div class="quiz-status-badge" id="quiz-status-badge"></div></div>'}
             <div class="quiz-split-card" id="quiz-card-element" data-step="korean" onclick="toggleQuizCardFields()">
                 <div class="quiz-card-top-korean-zone">
                     ${!dailyReview ? `<button class="quiz-memo-edit${memo ? ' has-memo' : ''}" id="quiz-memo-edit" type="button" title="${memo ? '메모 수정' : '메모 쓰기'}" aria-label="${memo ? '메모 수정' : '메모 쓰기'}" onclick="event.stopPropagation(); openQuizMemo()">ⓘ</button>` : ''}
@@ -3893,7 +3926,7 @@ function renderQuizCard() {
 
     quizCardRenderZone.innerHTML = html;
 
-    updateQuizStatusBadge(document.getElementById('quiz-status-badge'), activeRating);
+    updateQuizStatusBadge(document.getElementById('quiz-status-badge'), displayedRating);
 
     const recordPlayer = document.getElementById('record-player');
     if (savedRecording) {
