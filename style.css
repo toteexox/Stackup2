@@ -1460,3 +1460,28 @@ body {
     #jub-collection-list .jub-collection-tools { align-items: center; justify-content: flex-start; }
     #jub-collection-list .jub-collection-actions { flex-direction: column; }
 }
+
+/* Keep the status-bar area opaque and reclaim the header during study sessions. */
+html { background: #edf4ff; }
+.main-content .sticky-header { background: #edf4ff; backdrop-filter: none; -webkit-backdrop-filter: none; }
+body:is(.mission-study, .mission-quiz, .tracker-study, :has(#quiz-play-area[style*="display: block"])) .main-content > .sticky-header {
+    display: none !important;
+}
+.focused-study-actions { display: none; }
+body:is(.mission-study, .tracker-study) .focused-study-actions {
+    display: flex; justify-content: flex-end; padding: 4px 12px 0;
+}
+#main-scroll-area { min-height: 0; }
+@media (max-width: 640px) {
+    #quiz-play-area .quiz-split-card, #quiz-play-area .stack-quiz-card .quiz-split-card {
+        height: auto !important; min-height: 0;
+    }
+    #quiz-play-area .quiz-card-top-korean-zone {
+        flex: 0 0 auto !important; min-height: clamp(100px, 17dvh, 145px);
+        padding: 30px 16px 16px !important; overflow: visible;
+    }
+    #quiz-play-area .quiz-card-bottom-english-zone {
+        flex: 0 0 auto !important; min-height: clamp(150px, 24dvh, 210px) !important;
+        padding: 22px 14px 52px !important; overflow: visible;
+    }
+}

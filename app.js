@@ -618,6 +618,7 @@ function openTrackerStudy(chapter, part, recordingMission = null) {
     }
     pendingRecordingMission = recordingMission;
     pendingTrackerReturn = !recordingMission;
+    if (!recordingMission) document.body.classList.add('tracker-study');
     const group = document.getElementById('group-' + chapter);
     if (group) toggleAccordion(chapter, true);
     loadContent(chapter, part, group?.querySelector('[data-part="' + part + '"]'));
@@ -2890,7 +2891,7 @@ expressionSearchMore.addEventListener('click', () => {
         dailyReview = null;
         quizRoundCards = new Set();
         restoreStudyDisplayAfterMission();
-        document.body.classList.remove('mission-study', 'mission-quiz');
+        document.body.classList.remove('mission-study', 'mission-quiz', 'tracker-study');
         document.getElementById('home-mission-notice').hidden = true;
         document.body.classList.add('stack-home');
         renderStackUpHome();
@@ -2982,7 +2983,7 @@ expressionSearchMore.addEventListener('click', () => {
         dailyReview = null;
         quizRoundCards = new Set();
         restoreStudyDisplayAfterMission();
-        document.body.classList.remove('stack-home', 'mission-study', 'mission-quiz');
+        document.body.classList.remove('stack-home', 'mission-study', 'mission-quiz', 'tracker-study');
         stopAll();
         entryScreen.style.display = 'none';
         if (mypageArea.style.display === 'block') { 
@@ -3152,7 +3153,7 @@ expressionSearchMore.addEventListener('click', () => {
         dailyReview = null;
         quizRoundCards = new Set();
         restoreStudyDisplayAfterMission();
-        document.body.classList.remove('stack-home', 'mission-study', 'mission-quiz');
+        document.body.classList.remove('stack-home', 'mission-study', 'mission-quiz', 'tracker-study');
         currentAppMode = mode;
         quizMemoMode = false;
         isQuizMode = (mode === 'quiz');

@@ -9,7 +9,8 @@
     <link rel="icon" href="stackup.png" type="image/png">
     <link rel="apple-touch-icon" href="stackup.png">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="white">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="theme-color" content="#edf4ff">
     <meta name="apple-mobile-web-app-title" content="Stack Up">
     <link rel="manifest" href="manifest.json">
 
@@ -134,6 +135,7 @@
         <audio id="player"></audio> 
         <audio id="record-player" style="display:none;"></audio> 
         
+        <div class="focused-study-actions"><button type="button" class="study-action" onclick="showEntryScreen()">← 홈으로</button></div>
         <main class="scroll-area" id="main-scroll-area">
             <div class="content-wrap">
                 <div id="entry-screen">
