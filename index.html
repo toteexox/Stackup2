@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stack Up</title>
+
+    <link rel="icon" href="stackup.png" type="image/png">
+    <link rel="apple-touch-icon" href="stackup.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="white">
+    <meta name="apple-mobile-web-app-title" content="Stack Up">
+    <link rel="manifest" href="manifest.json">
+
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+    
+
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-functions-compat.js"></script>
+    <script src="data.js"></script>
+
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body class="lang-ko hide-details">
+
+    <div id="login-screen">
+        <div class="login-card">
+            <div class="brand">
+                <img src="stackup.png" alt="Stack Up" onerror="this.style.display='none'">
+                <div>Stack Up</div>
+            </div>
+            <p style="font-size:14px; color:var(--gray-text); margin-bottom:20px;">공부방 전용 시스템입니다. 아이디를 입력해 주세요.</p>
+            
+            <input type="text" id="user-id" class="login-input" placeholder="순수 ID 입력 (예: jenny)">
+            <input type="password" id="user-pw" class="login-input" placeholder="비밀번호 입력">
+            
+            <div style="display:flex; align-items:center; justify-content:flex-start; margin-bottom:12px; gap:8px;">
+                <input type="checkbox" id="remember-id" style="cursor:pointer;">
+                <label for="remember-id" style="font-size:13px; color:var(--gray-text); cursor:pointer;">ID 기억하기</label>
+            </div>
+
+            <button class="login-btn" onclick="handleLoginSubmit()">학습 시작하기</button>
+        </div>
+    </div>
+
+    <div class="sidebar" id="sidebar">
+        <div id="nav-list" style="margin-top: 10px;"></div>
+    </div>
+    
+    <div class="main-content">
+        <header class="sticky-header">
+            <div class="top-nav-row">
+                <div class="stack-clock"><span class="stack-clock-date">KST <span id="stack-date"></span></span><time id="stack-time"></time></div>
+                <button type="button" class="nav-brand" onclick="showEntryScreen()" aria-label="Stack Up 홈">
+                    <img src="stackup.png" alt=""> <span>Stack Up</span>
+                </button>
+                <div class="header-actions" id="header-actions" hidden>
+                    <button type="button" id="expression-search-button" aria-label="단어·표현 검색" title="단어·표현 검색"
+                        aria-haspopup="dialog" aria-controls="expression-search-dialog" onclick="openExpressionSearch()">🔍</button>
+                    <button type="button" class="right-user" id="user-badge-area" onclick="toggleMyPageView()">마이페이지</button>
+                </div>
+            </div>
+            <div class="stack-status-bar">
+                <div class="left-modes mode-tab-container" id="top-left-modes" style="display:none;">
+                    <button class="mode-tab-btn" id="btn-study-mode" onclick="switchMainMode('study')" aria-label="학습 모드">학습</button>
+                    <button class="mode-tab-btn" id="btn-quiz-mode" onclick="switchMainMode('quiz')" aria-label="툭탁 연습">툭탁</button>
+                    <button type="button" class="mode-tab-btn" id="btn-jub-mode" onclick="switchMainMode('jub')">줍줍</button>
+                </div>
+                <div class="stack-status-actions">
+                    <section id="test-controls" aria-label="테스트 모드" hidden>
+                        <div class="test-date-row">
+                            <button type="button" onclick="moveTestDate(-1)" aria-label="전날">‹</button>
+                            <input id="test-date" type="date" aria-label="테스트 기준 날짜" onchange="setTestDate(this.value)">
+                            <input id="test-time" type="time" aria-label="테스트 기준 시간 (한국시간)" onchange="setTestTime(this.value)">
+                            <button type="button" onclick="moveTestDate(1)" aria-label="다음 날">›</button>
+                        </div>
+                        <details class="test-menu">
+                            <summary>테스트 모드</summary>
+                            <div class="test-menu-panel test-menu-actions">
+                                <button type="button" onclick="clearTestProgress()">테스트 기록 초기화</button>
+                                <button type="button" onclick="switchTestMode(false)">테스트 종료</button>
+                            </div>
+                        </details>
+                    </section>
+                </div>
+            </div>
+        </header>
+
+        <section class="gray-header practice-bar-section" id="practice-bar-section">
+            <div class="full-width-container">
+                <div class="practice-bar-stacked">
+                    <div class="practice-row1">
+                        <button type="button" class="btn" id="study-menu-toggle" onclick="toggleSidebar()" aria-label="챕터 선택">☰</button>
+                        <div style="display: flex; gap: 8px; align-items: center;">
+                            <div class="switch-box">
+                                <div class="shadow-toggle-wrapper active" id="btn-lang-toggle" onclick="toggleLangMode()">
+                                    <div class="shadow-toggle-slider"></div>
+                                    <span class="shadow-toggle-text toggle-left">🇺🇸영어</span>
+                                    <span class="shadow-toggle-text toggle-right">🇰🇷한글</span>
+                                </div>
+                            </div>
+                            
+                            <div class="switch-box">
+                                <div class="shadow-toggle-wrapper" id="btn-detail-toggle" onclick="toggleDetailMode()">
+                                    <div class="shadow-toggle-slider"></div>
+                                    <span class="shadow-toggle-text toggle-left">보조OFF</span>
+                                    <span class="shadow-toggle-text toggle-right">ON</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="speed-controls-row study-speed-controls" role="group" aria-label="학습 오디오 배속">
+                        <span class="quiz-speed-label">오디오 배속</span>
+                        <div class="btn-grp">
+                            <button type="button" class="btn" data-study-speed="0.2" onclick="setStudySpeed(0.2)">x0.2</button>
+                            <button type="button" class="btn" data-study-speed="0.5" onclick="setStudySpeed(0.5)">x0.5</button>
+                            <button type="button" class="btn" data-study-speed="0.7" onclick="setStudySpeed(0.7)">x0.7</button>
+                            <button type="button" class="btn" data-study-speed="1" onclick="setStudySpeed(1)">x1.0</button>
+                        </div>
+                    </div>
+                    <div class="study-toolbar-actions">
+                        <button type="button" id="global-status-icon" onclick="toggleAutoPlayAll()" title="전체듣기 모드 설정" aria-label="전체듣기 모드 설정" disabled>🎧</button>
+                        <button type="button" id="study-tuktak-button" onclick="openStudyPartQuiz()" title="현재 파트 툭탁 연습" aria-label="현재 파트 툭탁 연습" disabled>🔥</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <div id="app-notice" class="app-notice" role="status" aria-atomic="true"></div>
+        <audio id="player"></audio> 
+        <audio id="record-player" style="display:none;"></audio> 
+        
+        <main class="scroll-area" id="main-scroll-area">
+            <div class="content-wrap">
+                <div id="entry-screen">
+                    <section class="today-board" aria-labelledby="today-heading">
+                        <div class="home-section-header">
+                            <h2 id="today-heading">🔥 오늘의 미션</h2>
+                            <div class="home-mission-heading-actions">
+                                <span id="today-date"></span>
+                                <button type="button" class="study-action" id="mission-calendar-toggle" aria-haspopup="dialog" aria-controls="mission-calendar" onclick="openMissionCalendar()">인증현황보기</button>
+                            </div>
+                        </div>
+                        <div id="today-missions" class="home-missions"></div>
+                        <p id="home-mission-notice" role="status" hidden></p>
+                        <div id="home-mission-audio" class="study-actions" hidden></div>
+                    </section>
+                    <section class="tracker-board" aria-labelledby="tracker-heading">
+                        <h2 id="tracker-heading">📊 StackUp Tracker</h2>
+                        <p class="tracker-help">아래의 챕터를 누르면 학습데이터로 이동 됩니다.</p>
+                        <div class="tracker-score-key" aria-label="성취도 표시 순서">
+                            <span class="tracker-score" data-rating="술술">술술</span><span>/</span>
+                            <span class="tracker-score" data-rating="버벅">버벅</span><span>/</span>
+                            <span class="tracker-score" data-rating="막힘">막힘</span>
+                        </div>
+                        <div id="tracker-chapters"></div>
+                    </section>
+                </div>
+
+                <div id="mypage-area" class="mypage-view">
+                    <div class="mypage-heading">
+                        <h2 class="section-title">마이페이지 &amp; 학습 현황 통계</h2>
+                        <div class="mypage-tools">
+                            <button id="member-admin-button" type="button" class="study-action mypage-icon" aria-label="관리자 화면" title="관리자 화면" aria-haspopup="dialog" onclick="openMemberAdmin()" hidden>👑</button>
+                            <button type="button" class="study-action mypage-icon mypage-gear" aria-label="학습 설정" title="학습 설정" aria-haspopup="dialog"
+                                onclick="document.getElementById('mypage-settings').showModal()">⚙️</button>
+                        </div>
+                    </div>
+                    <section class="mypage-card mypage-chapters mypage-overall" aria-labelledby="overall-stats-title">
+                        <h3 id="overall-stats-title">📊 전체 성취도 현황</h3>
+                        <div id="overall-stats"></div>
+                    </section>
+                    <section class="mypage-card mypage-chapters" aria-labelledby="chapter-stats-title">
+                        <h3 id="chapter-stats-title">📈 챕터별 세부 성취도 현황</h3>
+                        <div id="chapter-stats-list"></div>
+                    </section>
+
+                    <div style="display: flex; gap: 10px; margin-top: 15px;">
+                        <button id="mypage-open-test" class="btn" onclick="switchTestMode(true)">날짜 테스트 열기</button>
+                        <button class="btn" onclick="showEntryScreen()" style="height:40px; flex:1;">← 처음 화면으로 돌아가기</button>
+                        <button class="btn" onclick="handleLogout()" style="height:40px; width: 100px; background:#f44336; color:white; border:none;">로그아웃</button>
+                    </div>
+                </div>
+
+                <div id="main-study-container" style="display:none;">
+                    <div style="text-align: center; margin-top: 50px; color: #9aa0a6;"><h3>반갑습니다! 👋</h3><p>좌측에서 학습하실 챕터를 선택해주세요.</p></div>
+                </div>
+
+                <section id="jub-collection" hidden aria-labelledby="jub-collection-title">
+                    <h2 id="jub-collection-title" class="section-title">🧺 나의 줍줍</h2>
+                    <section class="jub-grape-board" aria-labelledby="jub-grape-title">
+                        <div class="jub-grape-heading">
+                            <h3 id="jub-grape-title">🍇 포도 모으기</h3>
+                            <p id="jub-grape-status" role="status"></p>
+                        </div>
+                        <div class="jub-grape-actions">
+                            <ol id="jub-grape-slots" aria-label="포도판" tabindex="-1"></ol>
+                        </div>
+                        <p>하루에 서로 다른 문장을 3개 이상 담으면 포도알 1개를 받아요. 5개를 모을 때마다 🍇를 눌러 1송이를 수확해요.</p>
+                    </section>
+                    <div id="jub-chapter-buttons" aria-label="줍줍 챕터 선택"></div>
+                    <div class="jub-list-heading">
+                        <h3 id="jub-collection-count">모은 문장</h3>
+                        <div class="study-actions">
+                            <button type="button" id="jub-pdf-button" class="jub-list-action sentence-pdf-button" onclick="printJubCollection()" aria-label="PDF">📄 PDF</button>
+                            <button type="button" id="jub-chapter-study" class="jub-list-action sentence-study-button" onclick="startJubChapterQuiz()" aria-label="문장카드 학습" title="문장카드 학습">🔥</button>
+                        </div>
+                    </div>
+                    <div id="jub-collection-list"></div>
+                </section>
+
+                <div id="quiz-setup-area">
+                    <h2 class="section-title" id="setup-title">🎯 연습 세팅</h2>
+                    <div class="quiz-setup-box" style="padding: 15px 20px;"> 
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:10px;">
+                            <h4 style="margin:0; font-size: 15px;">1. 학습할 파트를 선택하세요</h4>
+                            <div style="display:flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                                <label style="cursor:pointer; font-size:12px; font-weight:bold; color:var(--text); display:flex; align-items:center; gap:3px;">
+                                    <input type="checkbox" id="chk-all-modes" onclick="toggleQuizTypeGroup('all')" checked style="cursor:pointer;"> 전체
+                                </label>
+                                <label style="cursor:pointer; font-size:12px; font-weight:bold; color:var(--text); display:flex; align-items:center; gap:3px;">
+                                    <input type="checkbox" id="chk-ms-modes" onclick="toggleQuizTypeGroup('ms')" checked style="cursor:pointer;"> MS
+                                </label>
+                                <label style="cursor:pointer; font-size:12px; font-weight:bold; color:var(--text); display:flex; align-items:center; gap:3px;">
+                                    <input type="checkbox" id="chk-rc-modes" onclick="toggleQuizTypeGroup('rc')" checked style="cursor:pointer;"> RC
+                                </label>
+                                <label style="cursor:pointer; font-size:12px; font-weight:bold; color:var(--text); display:flex; align-items:center; gap:3px;">
+                                    <input type="checkbox" id="chk-gf-modes" onclick="toggleQuizTypeGroup('gf')" checked style="cursor:pointer;"> GF
+                                </label>
+                                <label style="cursor:pointer; font-size:12px; font-weight:bold; color:var(--text); display:flex; align-items:center; gap:3px;">
+                                    <input type="checkbox" id="chk-jub-modes" onclick="toggleQuizTypeGroup('jub')" checked style="cursor:pointer;"> 🧺 줍줍
+                                </label>
+                            </div>
+                        </div>
+                        
+                        <div class="quiz-type-filters" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 20px;">
+                            <button class="filter-btn active" id="f-mystory" onclick="toggleQuizTypeMulti('mystory')">MS 본문</button>
+                            <button class="filter-btn active" id="f-useful_mystory" onclick="toggleQuizTypeMulti('useful_mystory')">MS UE</button>
+                            <button class="filter-btn active" id="f-live_mystory" onclick="toggleQuizTypeMulti('live_mystory')">MS Live</button>
+                            <button class="filter-btn active" id="f-realconvo" onclick="toggleQuizTypeMulti('realconvo')">RC 본문</button>
+                            <button class="filter-btn active" id="f-useful_realconvo" onclick="toggleQuizTypeMulti('useful_realconvo')">RC UE</button>
+                            <button class="filter-btn active" id="f-live_realconvo" onclick="toggleQuizTypeMulti('live_realconvo')">RC Live</button>
+                            <button class="filter-btn active" id="f-grammar" onclick="toggleQuizTypeMulti('grammar')">Grammar</button>
+                            <button class="filter-btn active" id="f-jubjub" onclick="toggleQuizTypeMulti('jubjub')">🧺 줍줍문장</button>
+                        </div>
+                        
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                            <h4 style="margin:0; font-size: 15px;">2. 학습할 챕터를 선택하세요</h4>
+                            <label style="cursor:pointer; font-size:12px; font-weight:bold; color:var(--text); display:flex; align-items:center; gap:6px;">
+                                <input type="checkbox" id="chk-all-chapters" onclick="toggleAllChapters()" style="width:15px; height:15px; cursor:pointer;"> 전체
+                            </label>
+                        </div>
+                        <div class="chapter-grid" id="quiz-chapter-grid" style="margin-bottom: 15px;"></div>
+                        
+                        <button class="login-btn" id="start-action-btn" onclick="startSelectedMode()" style="width:100%; height:48px; font-size:16px; margin-top:0;">🚀 시작하기</button>
+                    </div>
+                </div>
+
+                <div id="quiz-play-area">
+                    <div id="quiz-card-render-zone"></div>
+                </div>
+
+
+            </div>
+        </main>
+    </div>
+
+
+
+
+<dialog id="expression-search-dialog" class="quiz-tool-dialog" aria-labelledby="expression-search-title">
+    <div class="expression-search-content">
+        <div class="expression-search-heading">
+            <h2 id="expression-search-title">단어·표현 검색</h2>
+            <button type="button" class="jub-editor-close" onclick="this.closest('dialog').close()" aria-label="닫기">×</button>
+        </div>
+        <input type="search" id="expression-search-input" aria-label="검색할 한글 또는 영어"
+            placeholder="한글 또는 영어로 검색" autocomplete="off" enterkeyhint="search" autofocus>
+        <div class="jub-list-heading">
+            <p id="expression-search-status" role="status"></p>
+            <div id="expression-search-actions" class="expression-search-actions" hidden>
+                <button type="button" id="expression-search-pdf" class="jub-list-action sentence-pdf-button" onclick="printExpressionSearch()">📄 PDF</button>
+                <button type="button" id="expression-search-study" class="jub-list-action sentence-study-button" onclick="studyExpressionSearch()">🔥 문장카드 학습</button>
+            </div>
+        </div>
+        <ul id="expression-search-results" aria-label="검색 결과"></ul>
+        <button type="button" id="expression-search-more" class="study-action" hidden>결과 더 보기</button>
+    </div>
+</dialog>
+
+<dialog id="study-listen-dialog" aria-labelledby="study-listen-title">
+    <form onsubmit="startConfiguredStudyPlayback(event)">
+        <div class="study-listen-heading">
+            <h2 id="study-listen-title">🎧 전체듣기 모드 설정</h2>
+            <button type="button" class="study-listen-close" onclick="this.closest('dialog').close()" aria-label="닫기">×</button>
+        </div>
+        <fieldset class="study-listen-options mode">
+            <legend>학습 모드 선택</legend>
+            <div>
+                <label><input type="radio" name="mode" value="listen" checked><span>🎧 리스닝</span></label>
+                <label><input type="radio" name="mode" value="shadow"><span>🗣️ 섀도잉</span></label>
+            </div>
+        </fieldset>
+        <fieldset class="study-listen-options repeat">
+            <legend>반복 횟수</legend>
+            <div>
+                <label><input type="radio" name="repeat" value="1"><span>1회</span></label>
+                <label><input type="radio" name="repeat" value="2" checked><span>2회</span></label>
+                <label><input type="radio" name="repeat" value="3"><span>3회</span></label>
+                <label><input type="radio" name="repeat" value="4"><span>4회</span></label>
+                <label><input type="radio" name="repeat" value="5"><span>5회</span></label>
+            </div>
+        </fieldset>
+        <fieldset class="study-listen-options speed">
+            <legend>재생 속도</legend>
+            <div>
+                <label><input type="radio" name="speed" value="0.2"><span>x0.2</span></label>
+                <label><input type="radio" name="speed" value="0.5"><span>x0.5</span></label>
+                <label><input type="radio" name="speed" value="0.7"><span>x0.7</span></label>
+                <label><input type="radio" name="speed" value="1.0" checked><span>x1.0</span></label>
+            </div>
+        </fieldset>
+        <button type="submit" class="study-listen-start">설정 완료 및 재생 시작</button>
+    </form>
+</dialog>
+
+<dialog id="jub-harvest-invite" class="quiz-tool-dialog" aria-labelledby="jub-harvest-invite-title">
+    <form method="dialog">
+        <h2 id="jub-harvest-invite-title">포도를 지금 수확하시겠습니까?</h2>
+        <div class="study-actions">
+            <button type="submit" class="study-action" value="later" autofocus>나중에</button>
+            <button type="submit" class="study-action" value="yes">예</button>
+        </div>
+    </form>
+</dialog>
+<dialog id="jub-puzzle-dialog" class="quiz-tool-dialog" aria-labelledby="jub-puzzle-title">
+    <section class="jub-puzzle">
+        <div class="jub-editor-header">
+            <h2 id="jub-puzzle-title">🍇 문장 배열 퀴즈</h2>
+            <button type="button" class="jub-editor-close" onclick="this.closest('dialog').close()" aria-label="닫기">×</button>
+        </div>
+        <p id="jub-puzzle-progress"></p>
+        <p id="jub-puzzle-prompt"></p>
+        <div id="jub-puzzle-answer" aria-label="내가 고른 단어"></div>
+        <div id="jub-puzzle-words" aria-label="고를 수 있는 단어"></div>
+        <p id="jub-puzzle-feedback" role="status"></p>
+        <div class="study-actions">
+            <button type="button" id="jub-puzzle-check" class="study-action" onclick="checkJubPuzzle()">정답 확인</button>
+            <button type="button" id="jub-puzzle-next" class="study-action" onclick="nextJubPuzzle()" hidden>다음 문장</button>
+        </div>
+    </section>
+</dialog>
+
+<dialog id="jub-edit-dialog" class="quiz-tool-dialog" aria-labelledby="jub-edit-title">
+    <form onsubmit="saveJubEditor(event)">
+        <div class="jub-editor-header">
+            <h2 id="jub-edit-title">🧺 장바구니 담기 (변형)</h2>
+            <button type="button" class="jub-editor-close" aria-label="닫기" onclick="this.closest('dialog').close()">×</button>
+        </div>
+        <label for="jub-edit-english">영어 문장 (내 표현으로 수정)</label>
+        <textarea id="jub-edit-english" name="english" rows="2" lang="en" required></textarea>
+        <button type="button" id="jub-generate" onclick="generateJubEditorDetails()">🪄 해석/발음기호 자동 생성</button>
+        <details class="jub-generation-note">
+            <summary>자동 생성 방식</summary>
+            <p>해석을 생성할 때 입력한 영어 문장을 번역 서비스 MyMemory로 보내요. 발음기호는 앱에 포함된 사전에서 찾아요.</p>
+        </details>
+        <label for="jub-edit-korean">한글 뜻</label>
+        <textarea id="jub-edit-korean" name="korean" rows="2" required></textarea>
+        <label for="jub-edit-ipa">미국식 발음기호</label>
+        <input id="jub-edit-ipa" name="ipa" type="text" placeholder="/발음기호/">
+        <div class="study-actions jub-editor-actions">
+            <p id="jub-edit-status" role="status"></p>
+            <button type="submit" class="study-action">추가</button>
+        </div>
+        <div id="jub-edit-existing" hidden>
+            <h3>이전에 담아둔 문장들</h3>
+            <ul tabindex="0" aria-label="이전에 담아둔 문장 목록"></ul>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="quiz-memo-dialog" class="quiz-tool-dialog" aria-labelledby="quiz-memo-title">
+    <form onsubmit="saveCardMemo(event)">
+        <span class="quiz-memo-caption">상황 이해 훈련 카드</span>
+        <h2 id="quiz-memo-title">대사를 듣고 다음을 생각해 보세요.</h2>
+        <ol class="quiz-memo-prompts">
+            <li><b>지금 무슨 일이 일어나고 있지?</b><span>눈에 보이는 사실만 적어요. 해석은 나중에 해도 돼요.</span></li>
+            <li><b>화자는 상대방에게 무엇을 해 주고 싶지?</b><span>위로하기, 부담 덜어 주기, 설득하기, 거절하기, 관심 표현하기 등.</span></li>
+            <li><b>왜 이 말을 지금 했을까?</b><span>상대방의 어떤 말이나 행동에 대한 반응인지 떠올려 보세요.</span></li>
+            <li><b>상대방은 이 말을 듣고 어떻게 받아들일까?</b><span>안심할 수도, 부담을 덜 수도, 서운할 수도 있어요.</span></li>
+        </ol>
+        <p id="quiz-memo-script" class="quiz-memo-script"></p>
+        <label for="quiz-memo-text">📝 나의 상황 메모</label>
+        <textarea id="quiz-memo-text" rows="4" maxlength="2000" placeholder="이 문장이 쓰이는 상황과 느낌을 자유롭게 메모해 보세요."></textarea>
+        <p id="quiz-memo-error" role="alert"></p>
+        <div class="study-actions">
+            <button type="button" class="study-action" onclick="this.closest('dialog').close()">닫기</button>
+            <button type="submit" class="study-action mission-share-button">메모 저장</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="quiz-auto-dialog" class="quiz-tool-dialog" aria-labelledby="quiz-auto-title">
+    <form onsubmit="startQuizAutoStudy(event)">
+        <h2 id="quiz-auto-title">🤖 Auto Study</h2>
+        <p id="quiz-auto-pace-label">영어 문장을 떠올릴 시간을 선택해 주세요.</p>
+        <div class="auto-speed-buttons" role="radiogroup" aria-labelledby="quiz-auto-pace-label">
+            <label><input type="radio" name="quiz-auto-pace" value="2"><span class="auto-speed-choice">🐢<br><b>SLOW</b></span></label>
+            <label><input type="radio" name="quiz-auto-pace" value="1.5" checked><span class="auto-speed-choice">🌿<br><b>NORMAL</b></span></label>
+            <label><input type="radio" name="quiz-auto-pace" value="1"><span class="auto-speed-choice">⚡<br><b>FAST</b></span></label>
+        </div>
+        <div class="study-actions">
+            <button type="button" class="study-action" onclick="this.closest('dialog').close()">취소</button>
+            <button type="submit" class="study-action mission-share-button">▶ START</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="mypage-settings" class="quiz-tool-dialog mypage-dialog" aria-labelledby="mypage-settings-title">
+    <form method="dialog">
+        <div class="mypage-dialog-heading">
+            <h2 id="mypage-settings-title">학습 설정</h2>
+            <button type="submit" class="study-action" aria-label="닫기">×</button>
+        </div>
+        <button type="button" class="study-action" id="push-settings-button" onclick="openMyPageSetting('push')">푸시 알림</button>
+        <button type="button" class="study-action" id="review-settings-button" onclick="openMyPageSetting('review')" disabled>안키 복습 설정</button>
+        <button type="button" class="study-action" id="progress-reset-button" onclick="openMyPageSetting('reset')" disabled>나의 학습 상황 초기화</button>
+        <button type="button" class="study-action" onclick="openMyPageSetting('password')">비밀번호 변경</button>
+    </form>
+</dialog>
+
+<dialog id="push-settings-dialog" class="quiz-tool-dialog mypage-dialog" aria-labelledby="push-settings-title">
+    <form onsubmit="savePushSettings(event)">
+        <h2 id="push-settings-title">푸시 알림</h2>
+        <label class="push-toggle"><input type="checkbox" id="push-enabled"> 이 기기에 미션 알림 받기</label>
+        <fieldset id="push-time-controls" class="push-time-controls">
+            <legend>알림 시간 (한국시간)</legend>
+            <output id="push-time" class="push-time-value">21:00</output>
+            <div class="push-time-wheel">
+                <div class="push-wheel-scroll" data-wheel="hour" role="spinbutton" tabindex="0" aria-label="시"></div>
+                <div class="push-wheel-scroll" data-wheel="minute" role="spinbutton" tabindex="0" aria-label="분"></div>
+                <div class="push-wheel-scroll" data-wheel="period" role="spinbutton" tabindex="0" aria-label="오전 또는 오후"></div>
+            </div>
+        </fieldset>
+        <fieldset id="push-repeat" class="push-repeat">
+            <legend>반복 · 미션 요일</legend>
+            <p id="push-repeat-summary"></p>
+            <div class="push-repeat-days">
+                <label title="일요일에는 정규 미션이 없어요."><input type="checkbox" value="0" disabled><span>일</span></label>
+                <label><input type="checkbox" value="1"><span>월</span></label>
+                <label><input type="checkbox" value="2"><span>화</span></label>
+                <label><input type="checkbox" value="3"><span>수</span></label>
+                <label><input type="checkbox" value="4"><span>목</span></label>
+                <label><input type="checkbox" value="5"><span>금</span></label>
+                <label title="토요일에는 정규 미션이 없어요."><input type="checkbox" value="6" disabled><span>토</span></label>
+            </div>
+        </fieldset>
+        <p id="push-settings-status" role="status"></p>
+        <div class="study-actions">
+            <button type="button" class="study-action" onclick="backToMyPageSettings(this.closest('dialog'))">이전</button>
+            <button type="submit" class="study-action">설정</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="progress-reset-dialog" class="quiz-tool-dialog mypage-dialog" aria-labelledby="progress-reset-title">
+    <form onsubmit="resetMyProgress(event)">
+        <h2 id="progress-reset-title">나의 학습 상황 초기화</h2>
+        <fieldset class="reset-options">
+            <legend>초기화할 항목을 선택해 주세요. 여러 항목을 선택할 수 있어요.</legend>
+            <label><input type="checkbox" name="rounds"><span><span aria-hidden="true">🔁</span> <strong>회독 기록</strong><small>학습과 툭탁에서 누적한 회독 횟수</small></span></label>
+            <label><input type="checkbox" name="achievement"><span><span aria-hidden="true">📊</span> <strong>성취도</strong><small>카드 평가와 안키 복습 기록</small></span></label>
+            <label><input type="checkbox" name="jubs"><span><span aria-hidden="true">🧺</span> <strong>줍줍 문장</strong><small>장바구니에 저장한 문장</small></span></label>
+            <label><input type="checkbox" name="memos"><span><span aria-hidden="true">📝</span> <strong>상황 메모</strong><small>문장 카드에 저장한 메모</small></span></label>
+        </fieldset>
+        <p role="alert"></p>
+        <div class="study-actions">
+            <button type="button" class="study-action" onclick="backToMyPageSettings(this.closest('dialog'))">이전</button>
+            <button type="submit" class="study-action">초기화 실행</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="password-dialog" class="quiz-tool-dialog mypage-dialog" aria-labelledby="password-title">
+    <form onsubmit="changeMyPassword(event)">
+        <h2 id="password-title">비밀번호 변경</h2>
+        <label>현재 비밀번호<input type="password" name="currentPassword" autocomplete="current-password" required></label>
+        <label>새 비밀번호 (6자 이상)<input type="password" name="newPassword" autocomplete="new-password" minlength="6" required></label>
+        <label>새 비밀번호 확인<input type="password" name="repeatPassword" autocomplete="new-password" minlength="6" required></label>
+        <p role="alert"></p>
+        <div class="study-actions">
+            <button type="button" class="study-action" onclick="backToMyPageSettings(this.closest('dialog'))">이전</button>
+            <button type="submit" class="study-action">비밀번호 변경</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="review-settings-dialog" class="mypage-dialog" aria-labelledby="review-settings-title">
+    <form class="review-settings-form" onsubmit="saveReviewSettings(event)">
+        <h2 id="review-settings-title">복습 설정</h2>
+        <fieldset class="review-retention-options" onchange="renderReviewIntervalExamples()">
+            <legend>목표 기억률</legend>
+            <div class="review-retention-buttons">
+                <label><input type="radio" name="review-retention" value="85"><span>85%</span></label>
+                <label><input type="radio" name="review-retention" value="90" checked><span>90%</span></label>
+                <label><input type="radio" name="review-retention" value="95"><span>95%</span></label>
+            </div>
+        </fieldset>
+        <fieldset class="review-retention-options">
+            <legend>하루 복습 한도 (장)</legend>
+            <div class="review-retention-buttons review-limit-buttons">
+                <label><input type="radio" name="review-limit" value="30" checked><span>30</span></label>
+                <label><input type="radio" name="review-limit" value="35"><span>35</span></label>
+                <label><input type="radio" name="review-limit" value="40"><span>40</span></label>
+                <label><input type="radio" name="review-limit" value="45"><span>45</span></label>
+                <label><input type="radio" name="review-limit" value="50"><span>50</span></label>
+            </div>
+        </fieldset>
+        <section class="review-interval-guide" aria-labelledby="review-interval-heading">
+            <strong id="review-interval-heading">평가별 다음 복습일 예시</strong>
+            <ul id="review-interval-examples" aria-live="polite"></ul>
+            <p>한 번 술술로 평가한 카드를 이틀 뒤 다시 평가한 예시예요. 실제 간격은 카드마다 달라요.</p>
+        </section>
+        <p>새 복습 목록부터 적용돼요. 저장된 복습일은 해당 카드를 다음에 평가할 때 갱신돼요.</p>
+        <p id="review-settings-error" role="alert"></p>
+        <div class="study-actions">
+            <button type="button" class="study-action" onclick="backToMyPageSettings(this.closest('dialog'))">이전</button>
+            <button type="submit" class="study-action mission-share-button">저장</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="quiz-rating-dialog" class="quiz-tool-dialog" aria-labelledby="quiz-rating-title">
+    <form method="dialog">
+        <h2 id="quiz-rating-title">성취도 체크</h2>
+        <p>다음 카드로 넘어가기 전에 성취도를 선택해 주세요.</p>
+        <div class="status-choice-grp">
+            <button class="status-badge-btn tg" value="술술">술술</button>
+            <button class="status-badge-btn bb" value="버벅">버벅</button>
+            <button class="status-badge-btn bg" value="막힘">막힘</button>
+        </div>
+        <div class="study-actions">
+            <button class="study-action" value="cancel" autofocus>취소</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="recording-overwrite-dialog" class="quiz-tool-dialog" aria-labelledby="recording-overwrite-title">
+    <form method="dialog">
+        <h2 id="recording-overwrite-title">기존 녹음을 덮어쓰시겠습니까?</h2>
+        <div class="study-actions">
+            <button type="submit" class="study-action" value="no" autofocus>아니오</button>
+            <button type="submit" class="study-action" value="yes">예</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="mission-day-dialog" class="quiz-tool-dialog" aria-labelledby="mission-day-title">
+    <form method="dialog">
+        <h2 id="mission-day-title" tabindex="-1" autofocus>⚠️ 잠깐!</h2>
+        <p id="mission-day-question"></p>
+        <div class="study-actions">
+            <button class="study-action" value="today">아니오</button>
+            <button class="study-action" value="previous">예</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="mission-calendar" aria-labelledby="mission-calendar-heading">
+    <div class="mission-calendar-panel">
+        <header class="mission-calendar-header">
+            <h2 id="mission-calendar-heading">인증 현황</h2>
+            <button type="button" class="mission-calendar-close" aria-label="달력 닫기" autofocus>×</button>
+        </header>
+        <div id="mission-calendar-content"></div>
+    </div>
+</dialog>
+
+<dialog id="member-admin" aria-labelledby="member-admin-heading">
+    <div class="admin-heading">
+        <h2 id="member-admin-heading">회원 관리</h2>
+        <button type="button" class="study-action" onclick="document.getElementById('member-admin').close()">닫기</button>
+    </div>
+    <button type="button" id="admin-open-test" class="study-action" onclick="switchTestMode(true)">날짜 테스트 열기</button>
+    <p id="admin-test-note" hidden>테스트 모드에서는 회원 현황을 볼 수 있어요. 계정을 관리하려면 테스트 모드를 종료해 주세요.</p>
+    <form id="admin-create" class="admin-task">
+        <h3>신규 회원</h3>
+        <label for="admin-new-id">아이디 또는 이메일</label>
+        <input id="admin-new-id" required maxlength="254" autocomplete="off">
+        <button class="study-action" type="submit">계정 만들기</button>
+    </form>
+    <p id="admin-message" role="status"></p>
+    <div id="admin-credential" hidden>
+        <label for="admin-temporary-password">임시 비밀번호</label>
+        <input id="admin-temporary-password" readonly>
+    </div>
+    <section class="admin-task" aria-label="기존 회원">
+        <div class="admin-heading">
+            <h3>기존 회원</h3>
+            <button class="study-action" type="button" onclick="loadAdminMembers(true)">새로고침</button>
+        </div>
+        <label for="admin-filter">불러온 회원 검색</label>
+        <input id="admin-filter" type="search" placeholder="아이디 또는 이메일">
+        <div id="admin-members"></div>
+        <button class="study-action" id="admin-more" type="button" onclick="loadAdminMembers(false)" hidden>더 보기</button>
+    </section>
+</dialog>
+
+<script src="app.js"></script>
+
+<div id="scrollTopBtn">🔝</div>
+</body>
+</html>
