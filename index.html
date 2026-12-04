@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>Stack Up</title>
 
     <link rel="icon" href="stackup.png" type="image/png">
@@ -426,44 +426,9 @@
             <h2 id="mypage-settings-title">학습 설정</h2>
             <button type="submit" class="study-action" aria-label="닫기">×</button>
         </div>
-        <button type="button" class="study-action" id="push-settings-button" onclick="openMyPageSetting('push')">푸시 알림</button>
         <button type="button" class="study-action" id="review-settings-button" onclick="openMyPageSetting('review')" disabled>안키 복습 설정</button>
         <button type="button" class="study-action" id="progress-reset-button" onclick="openMyPageSetting('reset')" disabled>나의 학습 상황 초기화</button>
         <button type="button" class="study-action" onclick="openMyPageSetting('password')">비밀번호 변경</button>
-    </form>
-</dialog>
-
-<dialog id="push-settings-dialog" class="quiz-tool-dialog mypage-dialog" aria-labelledby="push-settings-title">
-    <form onsubmit="savePushSettings(event)">
-        <h2 id="push-settings-title">푸시 알림</h2>
-        <label class="push-toggle"><input type="checkbox" id="push-enabled"> 이 기기에 미션 알림 받기</label>
-        <fieldset id="push-time-controls" class="push-time-controls">
-            <legend>알림 시간 (한국시간)</legend>
-            <output id="push-time" class="push-time-value">21:00</output>
-            <div class="push-time-wheel">
-                <div class="push-wheel-scroll" data-wheel="hour" role="spinbutton" tabindex="0" aria-label="시"></div>
-                <div class="push-wheel-scroll" data-wheel="minute" role="spinbutton" tabindex="0" aria-label="분"></div>
-                <div class="push-wheel-scroll" data-wheel="period" role="spinbutton" tabindex="0" aria-label="오전 또는 오후"></div>
-            </div>
-        </fieldset>
-        <fieldset id="push-repeat" class="push-repeat">
-            <legend>반복 · 미션 요일</legend>
-            <p id="push-repeat-summary"></p>
-            <div class="push-repeat-days">
-                <label title="일요일에는 정규 미션이 없어요."><input type="checkbox" value="0" disabled><span>일</span></label>
-                <label><input type="checkbox" value="1"><span>월</span></label>
-                <label><input type="checkbox" value="2"><span>화</span></label>
-                <label><input type="checkbox" value="3"><span>수</span></label>
-                <label><input type="checkbox" value="4"><span>목</span></label>
-                <label><input type="checkbox" value="5"><span>금</span></label>
-                <label title="토요일에는 정규 미션이 없어요."><input type="checkbox" value="6" disabled><span>토</span></label>
-            </div>
-        </fieldset>
-        <p id="push-settings-status" role="status"></p>
-        <div class="study-actions">
-            <button type="button" class="study-action" onclick="backToMyPageSettings(this.closest('dialog'))">이전</button>
-            <button type="submit" class="study-action">설정</button>
-        </div>
     </form>
 </dialog>
 
@@ -488,12 +453,13 @@
 <dialog id="password-dialog" class="quiz-tool-dialog mypage-dialog" aria-labelledby="password-title">
     <form onsubmit="changeMyPassword(event)">
         <h2 id="password-title">비밀번호 변경</h2>
+        <p id="first-password-note" hidden>학습을 시작하려면 임시 비밀번호를 새 비밀번호로 변경해 주세요.</p>
         <label>현재 비밀번호<input type="password" name="currentPassword" autocomplete="current-password" required></label>
         <label>새 비밀번호 (6자 이상)<input type="password" name="newPassword" autocomplete="new-password" minlength="6" required></label>
         <label>새 비밀번호 확인<input type="password" name="repeatPassword" autocomplete="new-password" minlength="6" required></label>
         <p role="alert"></p>
         <div class="study-actions">
-            <button type="button" class="study-action" onclick="backToMyPageSettings(this.closest('dialog'))">이전</button>
+            <button type="button" class="study-action" id="password-back" onclick="backToMyPageSettings(this.closest('dialog'))">이전</button>
             <button type="submit" class="study-action">비밀번호 변경</button>
         </div>
     </form>
@@ -601,12 +567,11 @@
     <section class="admin-task" aria-label="기존 회원">
         <div class="admin-heading">
             <h3>기존 회원</h3>
-            <button class="study-action" type="button" onclick="loadAdminMembers(true)">새로고침</button>
+            <button class="study-action" type="button" onclick="loadAdminMembers()">새로고침</button>
         </div>
         <label for="admin-filter">불러온 회원 검색</label>
         <input id="admin-filter" type="search" placeholder="아이디 또는 이메일">
         <div id="admin-members"></div>
-        <button class="study-action" id="admin-more" type="button" onclick="loadAdminMembers(false)" hidden>더 보기</button>
     </section>
 </dialog>
 

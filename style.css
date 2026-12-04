@@ -249,9 +249,9 @@
         .chat-row { display: flex; gap: 12px; margin-bottom: 12px; align-items: flex-start; flex-direction: column; width: 100%; }
         .chat-main-wrapper { display: flex; gap: 12px; width: 100%; align-items: flex-start; }
         .badge { width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-weight: bold; flex-shrink: 0; cursor: pointer; margin-top: 4px; }
-        .badge-A { background: var(--pastel-blue); color: var(--pastel-blue-text); border: 1px solid #bbdefb; }
-        .badge-B { background: var(--logo-blue-muted); color: #fff; border: 1px solid var(--logo-blue-muted); }
-        .badge-C { background: var(--pastel-pink); color: var(--pastel-pink-text); border: 1px solid #f8bbd0; }
+        .badge-A { background: var(--pastel-blue); color: #28567d; border: 1px solid #bbdefb; }
+        .badge-B { background: #e3f4e8; color: #315e42; border: 1px solid #bfdec9; }
+        .badge-C { background: var(--pastel-pink); color: #823d66; border: 1px solid #f8bbd0; }
         .chat-row.playing .card, .chat-row.active-play .card { border-left: 6px solid var(--primary) !important; background: #f0f7ff; }
 
         #quiz-setup-area { display: none; width: 100%; max-width: 640px; margin: 20px auto; }
@@ -1066,8 +1066,7 @@ body.stack-home .scroll-area { padding-top: 16px; }
 }
 
 /* Study tools */
-#practice-bar-section[inert] { visibility: hidden; opacity: 0; transition: none !important; }
-#practice-bar-section[inert] * { transition: none !important; }
+#practice-bar-section[inert] { display: none !important; }
 #practice-bar-section .practice-bar-stacked { flex-direction: row !important; flex-wrap: wrap; }
 #practice-bar-section .practice-row1 { width: auto !important; gap: 8px !important; overflow: visible; }
 #study-menu-toggle {
@@ -1370,9 +1369,6 @@ body:not(.stack-home) #main-scroll-area { padding-top: 12px !important; }
 #password-dialog input { width: 100%; padding: 8px; border: 1px solid #c6d6ee; border-radius: 8px; font: inherit; font-size: 16px; }
 .mypage-dialog [role="alert"] { color: #a62b25; }
 
-#push-settings-dialog .push-toggle { display: flex; align-items: center; gap: 8px; min-height: 32px; font-weight: 700; }
-#push-settings-dialog #push-enabled { accent-color: #2764ad; width: 18px; height: 18px; margin: 0; }
-#push-settings-status { color: #355779; }
 
 body:is(.mission-study, .mission-quiz) #top-left-modes { display: none !important; }
 body:is(.mission-study, .mission-quiz) .stack-status-bar:not(:has(#test-controls:not([hidden]))) { display: none; }
@@ -1393,45 +1389,6 @@ dialog.mypage-dialog form > * { flex-shrink: 0; }
 .sticky-header .stack-status-bar #top-left-modes .mode-tab-btn:not(.active) { color: #f2f6fa !important; }
 .sticky-header .stack-status-bar #top-left-modes .mode-tab-btn:not(.active):hover { background: #454c53 !important; }
 
-.push-time-controls, .push-repeat { min-width: 0; border: 0; margin: 0; padding: 0; }
-.push-time-controls legend, .push-repeat legend { font-size: 14px; font-weight: 800; }
-.push-time-value { display: inline-block; margin: 4px 0; color: #31537c; font-size: 14px; font-variant-numeric: tabular-nums; }
-.push-time-wheel {
-    --push-wheel-row: 32px;
-    position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
-    border-radius: 13px; background: #eff4fb; color: #4a5970;
-}
-.push-time-wheel::before {
-    content: ''; position: absolute; top: calc(2 * var(--push-wheel-row)); inset-inline: 5px;
-    height: var(--push-wheel-row); border-radius: 9px; background: #d9e7fb; pointer-events: none;
-}
-.push-wheel-scroll {
-    position: relative; min-width: 0; height: calc(5 * var(--push-wheel-row)); overflow-y: auto;
-    scroll-snap-type: y mandatory; scrollbar-width: none; overscroll-behavior: contain;
-}
-.push-wheel-scroll::-webkit-scrollbar { display: none; }
-.push-wheel-scroll::before, .push-wheel-scroll::after {
-    content: ''; display: block; height: calc(2 * var(--push-wheel-row));
-}
-.push-wheel-scroll[aria-disabled="true"] { overflow-y: hidden; opacity: .65; }
-.push-wheel-scroll:focus-visible { outline: 2px solid #2764ad; outline-offset: -2px; border-radius: 9px; }
-.push-wheel-option {
-    display: block; height: var(--push-wheel-row); width: 100%; scroll-snap-align: center;
-    padding: 0; border: 0; background: transparent; color: inherit; font: inherit;
-    font-size: 15px; font-variant-numeric: tabular-nums; cursor: pointer;
-}
-.push-wheel-option.is-selected { color: #1d3e6d; font-size: 19px; font-weight: 800; }
-.push-repeat-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; margin-top: 8px; }
-.push-repeat-days label { position: relative; cursor: pointer; }
-.push-repeat-days input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: inherit; }
-.push-repeat-days span {
-    display: grid; place-items: center; width: min(100%, 36px); aspect-ratio: 1;
-    margin: 0 auto; border-radius: 50%; background: #eef2f6; color: #36516e; font-weight: 700;
-}
-.push-repeat-days input:checked + span { background: #4873ab; color: white; }
-.push-repeat-days input:disabled + span { opacity: .5; }
-.push-repeat-days input:focus-visible + span { outline: 2px solid #2764ad; outline-offset: 2px; }
-#push-repeat-summary { margin-top: 4px; color: #495f7b; }
 
 #global-status-icon { background: #fff; border: 0; box-shadow: 0 2px 8px #182e521f; }
 #global-status-icon:disabled, #jub-pdf-button:disabled { box-shadow: none; }
@@ -1481,3 +1438,25 @@ dialog.mypage-dialog form > * { flex-shrink: 0; }
 body.mission-study :is(#global-status-icon, .jub-side-btn) { display: none; }
 .mission-record-controls { align-items: center; }
 .mission-record-hint { font-size: 13px; color: #51637b; }
+
+/* Keep the header and scroll area within the usable screen on iPhone. */
+body {
+    height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+             env(safe-area-inset-bottom) env(safe-area-inset-left);
+    background: #edf4ff;
+}
+#login-screen {
+    height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+             env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+#first-password-note[hidden], #password-back[hidden] { display: none; }
+@media (pointer: coarse) {
+    input:not([type="checkbox"]):not([type="radio"]), textarea, select { font-size: max(16px, 1em) !important; }
+}
+
+@media (max-width: 640px) {
+    #jub-collection-list .jub-collection-tools { align-items: center; justify-content: flex-start; }
+    #jub-collection-list .jub-collection-actions { flex-direction: column; }
+}

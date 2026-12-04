@@ -1222,11 +1222,8 @@ testMenu.addEventListener('keydown', event => {
 ;
 /* member-admin.js */
 let adminAllowed = false;
-let adminAccessError = '';
-let adminAccessPending = false;
-let members = [];
-let nextAdminPage = null;
 let adminLoading = false;
+let members = [];
 
 const adminDialog = document.getElementById('member-admin');
 const memberList = document.getElementById('admin-members');
@@ -1234,38 +1231,26 @@ const adminMessage = document.getElementById('admin-message');
 const credentialBox = document.getElementById('admin-credential');
 const credentialInput = document.getElementById('admin-temporary-password');
 
-function adminRequest(action, fields = {}) {
-    return firebase.app().functions().httpsCallable('stackUpAdmin')({ action, ...fields }).then(result => result.data);
-}
-
 async function checkAdminAccess(uid) {
     hideMemberAdmin();
-    const crown = document.getElementById('member-admin-button');
-    const isRaina = /^raina(?:@|$)/i.test(auth.currentUser?.email || '');
-    crown.hidden = !isRaina;
-    adminAccessPending = true;
     try {
-        const result = await adminRequest('access');
+        await db.collection('studyUsers').limit(1).get({ source: 'server' });
         if (uid !== currentUserUid) return;
-        adminAllowed = result.allowed === true;
-        crown.hidden = !adminAllowed && !isRaina;
+        adminAllowed = true;
+        document.getElementById('member-admin-button').hidden = false;
     } catch (error) {
-        if (uid !== currentUserUid) return;
-        adminAccessError = error?.code || 'unknown';
-        crown.hidden = !isRaina;
-    } finally {
-        if (uid === currentUserUid) adminAccessPending = false;
+        if (uid !== currentUserUid || !/^raina(?:@|$)/i.test(auth.currentUser?.email || '')) return;
+        const crown = document.getElementById('member-admin-button');
+        crown.hidden = false;
+        crown.title = 'Firebase의 관리자 UID와 Firestore 규칙을 확인해 주세요.';
     }
 }
 
 function hideMemberAdmin() {
     adminAllowed = false;
-    adminAccessError = '';
-    adminAccessPending = false;
     document.getElementById('member-admin-button').hidden = true;
     if (adminDialog.open) adminDialog.close();
     members = [];
-    nextAdminPage = null;
     memberList.replaceChildren();
     clearAdminCredential();
 }
@@ -1277,123 +1262,56 @@ function clearAdminCredential() {
 
 function openMemberAdmin() {
     if (adminDialog.open) return;
-    if (adminAccessPending) { showAppNotice('관리자 권한을 확인하는 중이에요.'); return; }
     if (!adminAllowed) {
-        const validationError = ['functions/unauthenticated', 'functions/permission-denied'].includes(adminAccessError);
-        alert(validationError
-            ? '관리자 인증이 필요해요. 배포된 Stack Up 주소에서 Raina 계정으로 다시 로그인해 주세요. 계속되면 Firebase의 관리자 UID를 확인해 주세요.'
-            : adminAccessError
-                ? '관리자 서버에 연결하지 못했어요. Firebase 콘솔의 study-koboogy → Functions에서 stackUpAdmin 배포 상태를 확인해 주세요.'
-                : '이 로그인 계정에 관리자 권한이 연결되어 있지 않아요. Firebase Authentication의 Raina UID와 STACKUP_OWNER_UID 설정값을 비교해 주세요.');
+        showAppNotice('Firebase의 관리자 UID와 Firestore 규칙을 확인해 주세요.');
         return;
     }
     document.getElementById('admin-create').hidden = testMode;
     document.getElementById('admin-open-test').hidden = testMode;
     document.getElementById('admin-test-note').hidden = !testMode;
     adminDialog.showModal();
-    loadAdminMembers(true);
+    void loadAdminMembers();
 }
 
-function setAdminCredential(result) {
-    adminMessage.textContent = result.email + ' 계정의 임시 비밀번호예요.';
-    credentialInput.value = result.password;
-    credentialBox.hidden = false;
-    credentialInput.select();
-}
-
-function formatMemberLogin(lastLogin) {
-    if (!lastLogin || !Number.isFinite(Date.parse(lastLogin))) return '기록 없음';
-    return new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' })
-        .format(new Date(lastLogin));
-}
-
-async function loadAdminMembers(reset) {
+async function loadAdminMembers() {
     if (!adminAllowed || adminLoading) return;
     adminLoading = true;
     const uid = currentUserUid;
-    const more = document.getElementById('admin-more');
-    more.disabled = true;
     try {
-        const data = await adminRequest('list', { pageToken: reset ? null : nextAdminPage });
+        const result = await db.collection('studyUsers').get({ source: 'server' });
         if (uid !== currentUserUid || !adminAllowed) return;
-        members = reset ? data.members : [...members, ...data.members];
-        nextAdminPage = data.nextPage;
+        members = result.docs;
         renderAdminMembers();
     } catch (error) {
-        adminMessage.textContent = error.message;
+        if (uid === currentUserUid) adminMessage.textContent = error.message;
     } finally {
         adminLoading = false;
-        more.disabled = false;
     }
 }
 
 function renderAdminMembers() {
     const search = document.getElementById('admin-filter').value.trim().toLowerCase();
-    const visible = members.filter(member => (member.name + ' ' + member.email).toLowerCase().includes(search));
     memberList.replaceChildren();
-    for (const member of visible) {
+    for (const document of members) {
+        const data = document.data();
+        const name = data.userId || data.email || (document.id === currentUserUid ? 'Raina' : '이름 미등록 회원');
+        if (!(name + ' ' + (data.email || '') + ' ' + document.id).toLowerCase().includes(search)) continue;
+        const days = data.stackUpHome?.days || {};
+        const completed = Object.values(days).filter(day => day?.recordedAt && day.review?.completedAt).length;
+        const ratings = Object.values(data.cardStats || {}).filter(rating => ['술술', '버벅', '막힘'].includes(rating)).length;
+        const jubs = Array.isArray(data.jubs) ? data.jubs.length : 0;
+        const memos = Object.values(data.cardMemos || {}).filter(Boolean).length;
+        const review = days[kstDay(Date.now())]?.review;
         const row = element('article', 'admin-member');
-        const name = member.email && member.name !== member.email ? member.name + ' · ' + member.email : member.name;
-        row.append(element('strong', '', name),
-            element('p', '', (member.disabled ? '사용 중지' : '사용 중') + ' · 최근 로그인 ' + formatMemberLogin(member.lastLogin)),
-            element('p', '', '미션 ' + member.missions + '일 · 평가 ' + member.rated + '장 · 줍줍 ' + member.jubs + '장'));
-        if (Array.isArray(member.reviewHistory)) {
-            const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
-            const current = member.reviewHistory.find(review => review.date === today);
-            const summary = review => {
-                const candidates = review.candidates == null ? '' : '대상 ' + review.candidates + '장 · ';
-                const deferred = review.deferred == null ? '미집계' : review.deferred + '장';
-                const oldest = review.oldestDeferredDays == null ? '' : ' · 가장 오래 밀린 카드 ' + review.oldestDeferredDays + '일';
-                return candidates + '한도 ' + review.limit + '장 · 완료 ' + review.completed + '/' + review.planned +
-                    '장 · 미완료 ' + (review.planned - review.completed) + '장 · 한도로 밀림 ' + deferred + oldest;
-            };
-            row.append(element('p', '', current ? '오늘 복습 · ' + summary(current) : '오늘 복습 목록을 아직 열지 않았어요.'));
-            if (member.reviewHistory.length) {
-                const history = element('details');
-                history.append(element('summary', '', '최근 7일 복습 현황'));
-                for (const review of member.reviewHistory) {
-                    history.append(element('p', '', review.date + ' · ' + summary(review)));
-                }
-                row.append(history);
-            }
-        }
-        if (!testMode && member.uid !== currentUserUid) {
-            const actions = element('div', 'study-actions');
-            actions.append(
-                missionButton(member.disabled ? '계정 다시 켜기' : '계정 사용 중지', 'study-action', event =>
-                    updateAdminMember(event.currentTarget, member, 'disable')),
-                missionButton('비밀번호 초기화', 'study-action', event =>
-                    updateAdminMember(event.currentTarget, member, 'password'))
-            );
-            row.append(actions);
+        row.append(element('strong', '', document.id === currentUserUid ? name + ' (관리자)' : name),
+            element('p', '', `미션 완료 ${completed}일 · 평가 ${ratings}장 · 줍줍 ${jubs}장 · 메모 ${memos}개`));
+        if (Array.isArray(review?.keys)) {
+            const done = review.keys.filter(key => review.done?.[key]).length;
+            row.append(element('p', '', `오늘 누적복습 ${done}/${review.keys.length}장`));
         }
         memberList.append(row);
     }
-    if (!visible.length) memberList.append(element('p', '', '표시할 회원이 없어요.'));
-    document.getElementById('admin-more').hidden = !nextAdminPage;
-}
-
-async function updateAdminMember(button, member, action) {
-    if (!adminAllowed || testMode || button.disabled) return;
-    const operation = action === 'password' ? '비밀번호를 초기화' : (member.disabled ? '계정을 다시 활성화' : '계정 사용을 중지');
-    if (!confirm(member.name + ' 회원의 ' + operation + '할까요?')) return;
-    button.disabled = true;
-    const uid = currentUserUid;
-    clearAdminCredential();
-    try {
-        const result = await adminRequest(action, { uid: member.uid, disabled: !member.disabled });
-        if (uid !== currentUserUid || !adminDialog.open) return;
-        if (action === 'password') setAdminCredential(result);
-        else {
-            member.disabled = result.disabled;
-            renderAdminMembers();
-            adminMessage.textContent = '계정 상태를 변경했어요.';
-        }
-    } catch (error) {
-        adminMessage.textContent = error.message;
-    } finally {
-        button.disabled = false;
-    }
+    if (!memberList.childElementCount) memberList.append(element('p', '', '표시할 회원이 없어요.'));
 }
 
 document.getElementById('admin-create').addEventListener('submit', async event => {
@@ -1402,20 +1320,47 @@ document.getElementById('admin-create').addEventListener('submit', async event =
     const form = event.currentTarget;
     const button = form.querySelector('button');
     if (button.disabled) return;
-    button.disabled = true;
+    const id = document.getElementById('admin-new-id').value.trim();
+    if (!id) return;
+    const email = convertIdToEmail(id);
+    const password = 'Su!-' + Array.from(crypto.getRandomValues(new Uint8Array(8)), byte =>
+        byte.toString(16).padStart(2, '0')).join('');
     const uid = currentUserUid;
+    let secondaryApp;
+    let createdUser;
+    button.disabled = true;
     clearAdminCredential();
+    adminMessage.textContent = '계정을 만드는 중이에요.';
     try {
-        const result = await adminRequest('create', { id: document.getElementById('admin-new-id').value.trim() });
-        if (uid !== currentUserUid || !adminDialog.open) return;
-        form.reset();
-        setAdminCredential(result);
-        await loadAdminMembers(true);
+        await db.collection('studyUsers').limit(1).get({ source: 'server' });
+        if (uid !== currentUserUid || !adminAllowed) return;
+        secondaryApp = firebase.initializeApp(firebase.app().options, 'stackup-member-creation');
+        const secondaryAuth = secondaryApp.auth();
+        await secondaryAuth.setPersistence(firebase.auth.Auth.Persistence.NONE);
+        ({ user: createdUser } = await secondaryAuth.createUserWithEmailAndPassword(email, password));
+        await userDocument(createdUser.uid).set({ userId: id, email, passwordChanged: false }, { merge: true });
+        if (uid === currentUserUid && adminDialog.open) form.reset();
     } catch (error) {
-        adminMessage.textContent = error.message;
+        if (createdUser && error.code === 'permission-denied') {
+            try {
+                await createdUser.delete();
+                createdUser = null;
+            } catch { /* Show the created account credentials for recovery. */ }
+        }
+        if (uid === currentUserUid && adminDialog.open) adminMessage.textContent = createdUser
+            ? '계정은 만들었지만 학습 기록을 등록하지 못했어요. Firebase 콘솔에서 계정을 확인해 주세요.'
+            : error.message;
+        if (!createdUser) return;
     } finally {
+        if (secondaryApp) await secondaryApp.delete().catch(() => {});
         button.disabled = false;
     }
+    if (uid !== currentUserUid || !adminDialog.open) return;
+    if (adminMessage.textContent === '계정을 만드는 중이에요.') adminMessage.textContent = email + ' 계정을 만들었어요.';
+    credentialInput.value = password;
+    credentialBox.hidden = false;
+    credentialInput.select();
+    await loadAdminMembers();
 });
 
 document.getElementById('admin-filter').addEventListener('input', renderAdminMembers);
@@ -2449,11 +2394,20 @@ async function deleteJubEntry(entry, draft = jubDraft) {
 const myPageSettingsDialog = document.getElementById('mypage-settings');
 const progressResetDialog = document.getElementById('progress-reset-dialog');
 const passwordDialog = document.getElementById('password-dialog');
+let firstPasswordChange = false;
+
+function setFirstPasswordChange(required) {
+    firstPasswordChange = required;
+    document.getElementById('password-title').textContent = required ? '첫 로그인 · 임시 비밀번호 변경' : '비밀번호 변경';
+    document.getElementById('first-password-note').hidden = !required;
+    document.getElementById('password-back').hidden = required;
+    if (required && !passwordDialog.open) passwordDialog.showModal();
+}
+
 const reviewSettingsDialog = document.getElementById('review-settings-dialog');
 
 function backToMyPageSettings(dialog) {
-    const busy = dialog.id === 'push-settings-dialog'
-        ? dialog.dataset.saving === 'true' : dialog.querySelector('[type=submit]').disabled;
+    const busy = dialog.querySelector('[type=submit]').disabled;
     if (busy) return;
     dialog.close();
     myPageSettingsDialog.showModal();
@@ -2461,10 +2415,6 @@ function backToMyPageSettings(dialog) {
 
 function openMyPageSetting(setting) {
     myPageSettingsDialog.close();
-    if (setting === 'push') {
-        openPushSettings();
-        return;
-    }
     if (setting === 'review') {
         openReviewSettings();
         return;
@@ -2479,10 +2429,10 @@ for (const dialog of [progressResetDialog, passwordDialog]) {
         dialog.querySelector('[role=alert]').textContent = '';
     });
 }
-for (const dialog of [reviewSettingsDialog, progressResetDialog, passwordDialog, document.getElementById('push-settings-dialog')]) {
+for (const dialog of [reviewSettingsDialog, progressResetDialog, passwordDialog]) {
     dialog.addEventListener('cancel', event => {
         event.preventDefault();
-        backToMyPageSettings(dialog);
+        if (dialog !== passwordDialog || !firstPasswordChange) backToMyPageSettings(dialog);
     });
 }
 
@@ -2555,7 +2505,7 @@ async function changeMyPassword(event) {
     const { currentPassword, newPassword, repeatPassword } = Object.fromEntries(new FormData(form));
     const user = auth.currentUser;
     error.textContent = '';
-    if (testMode) {
+    if (testMode && !firstPasswordChange) {
         error.textContent = '운영 모드에서 비밀번호를 변경할 수 있어요.';
         return;
     }
@@ -2568,11 +2518,20 @@ async function changeMyPassword(event) {
         return;
     }
 
+    if (firstPasswordChange && newPassword === currentPassword) {
+        error.textContent = '임시 비밀번호와 다른 비밀번호를 입력해 주세요.';
+        return;
+    }
     setSettingsFormBusy(form, true);
     try {
         const credential = firebase.auth.EmailAuthProvider.credential(user.email, currentPassword);
         await user.reauthenticateWithCredential(credential);
         await user.updatePassword(newPassword);
+        if (firstPasswordChange) {
+            await userDocument(user.uid).set({ passwordChanged: true }, { merge: true });
+            if (user.uid !== currentUserUid) return;
+            setFirstPasswordChange(false);
+        }
         passwordDialog.close();
         showAppNotice('비밀번호를 변경했어요');
     } catch (failure) {
@@ -2586,303 +2545,6 @@ async function changeMyPassword(event) {
         error.textContent = messages[failure.code] || '비밀번호를 변경하지 못했어요. 다시 시도해 주세요.';
     } finally {
         setSettingsFormBusy(form, false);
-    }
-}
-
-;
-/* push-settings.js */
-const pushDialog = document.getElementById('push-settings-dialog');
-const pushEnabled = document.getElementById('push-enabled');
-const pushTime = document.getElementById('push-time');
-const pushMessage = document.getElementById('push-settings-status');
-const pushRepeatSummary = document.getElementById('push-repeat-summary');
-const pushSubmit = pushDialog.querySelector('[type=submit]');
-const pushWheels = [...document.querySelectorAll('.push-wheel-scroll')];
-const pushDayInputs = [...document.querySelectorAll('#push-repeat input:not([disabled])')];
-const defaultPushDays = [1, 2, 3, 4, 5];
-const pushWheelValues = {
-    hour: Array.from({ length: 12 }, (_, index) => String(index + 1)),
-    minute: Array.from({ length: 60 }, (_, index) => String(index).padStart(2, '0')),
-    period: ['오전', '오후']
-};
-let pushSettingsAvailable = false;
-const pushTokenKey = 'stackup_push_registration';
-const messagingSdk = 'https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js';
-let messagingLoad;
-let pushDialogVersion = 0;
-let foregroundHandlerInstalled = false;
-
-function savedPushRegistration() {
-    try { return JSON.parse(localStorage.getItem(pushTokenKey)); }
-    catch { return null; }
-}
-
-async function pushRequest(action, fields = {}) {
-    const result = await firebase.app().functions().httpsCallable('stackupPushSettings', { timeout: 8000 })({ action, ...fields });
-    return result.data;
-}
-
-function loadPushMessaging() {
-    messagingLoad ||= new Promise((resolve, reject) => {
-        if (typeof firebase.messaging === 'function') {
-            resolve();
-            return;
-        }
-        const script = document.createElement('script');
-        script.src = messagingSdk;
-        script.onload = resolve;
-        script.onerror = () => {
-            script.remove();
-            reject(new Error('알림 기능을 불러오지 못했어요.'));
-        };
-        document.head.append(script);
-    }).then(async () => {
-        if (!await firebase.messaging.isSupported()) throw new Error('이 브라우저는 웹 푸시를 지원하지 않아요.');
-        return firebase.messaging();
-    }).catch(error => {
-        messagingLoad = null;
-        throw error;
-    });
-    return messagingLoad;
-}
-
-function platformPushRestriction() {
-    if (testMode) return '실제 알림을 설정하려면 날짜 테스트 모드를 종료해 주세요.';
-    if (!window.isSecureContext || !['http:', 'https:'].includes(location.protocol)) {
-        return '배포된 HTTPS 주소에서 알림을 설정할 수 있어요.';
-    }
-    if (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
-        if (!navigator.standalone && !matchMedia('(display-mode: standalone)').matches) {
-            return '아이폰·아이패드에서는 홈 화면에 Stack Up을 추가하고 그 앱에서 설정해 주세요.';
-        }
-    }
-    if (!('Notification' in window && 'PushManager' in window && 'serviceWorker' in navigator)) {
-        return '이 브라우저는 웹 푸시를 지원하지 않아요.';
-    }
-    return '';
-}
-
-function wheelSelection(wheel) {
-    return Number(wheel.dataset.selected || 0);
-}
-
-function pushWheelRowHeight(wheel) {
-    return wheel.firstElementChild.getBoundingClientRect().height;
-}
-
-function markPushWheel(wheel, index) {
-    const values = pushWheelValues[wheel.dataset.wheel];
-    const selected = Math.min(Math.max(index, 0), values.length - 1);
-    wheel.dataset.selected = selected;
-    wheel.setAttribute('aria-valuenow', wheel.dataset.wheel === 'hour' ? selected + 1 : selected);
-    wheel.setAttribute('aria-valuetext', values[selected]);
-    for (const [index, option] of [...wheel.children].entries()) option.classList.toggle('is-selected', index === selected);
-}
-
-function readPushTime() {
-    const [hour, minute, period] = pushWheels.map(wheelSelection);
-    return String((hour + 1) % 12 + period * 12).padStart(2, '0') + ':' + String(minute).padStart(2, '0');
-}
-
-function syncPushWheel(wheel) {
-    const row = pushWheelRowHeight(wheel);
-    if (row > 0) markPushWheel(wheel, Math.round(wheel.scrollTop / row));
-    pushTime.value = readPushTime();
-}
-
-function scrollPushWheel(wheel, index) {
-    markPushWheel(wheel, index);
-    wheel.scrollTop = wheelSelection(wheel) * pushWheelRowHeight(wheel);
-    pushTime.value = readPushTime();
-}
-
-for (const wheel of pushWheels) {
-    const values = pushWheelValues[wheel.dataset.wheel];
-    const min = wheel.dataset.wheel === 'hour' ? 1 : 0;
-    wheel.setAttribute('aria-valuemin', min);
-    wheel.setAttribute('aria-valuemax', values.length - 1 + min);
-    wheel.replaceChildren(...values.map((value, index) => {
-        const option = document.createElement('button');
-        option.type = 'button';
-        option.className = 'push-wheel-option';
-        option.tabIndex = -1;
-        option.textContent = value;
-        option.addEventListener('click', () => scrollPushWheel(wheel, index));
-        return option;
-    }));
-    wheel.addEventListener('scroll', () => syncPushWheel(wheel), { passive: true });
-    wheel.addEventListener('keydown', event => {
-        if (wheel.getAttribute('aria-disabled') === 'true') return;
-        const index = wheelSelection(wheel);
-        const next = { ArrowUp: index - 1, ArrowDown: index + 1, PageUp: index - 5, PageDown: index + 5,
-            Home: 0, End: values.length - 1 }[event.key];
-        if (next === undefined) return;
-        event.preventDefault();
-        scrollPushWheel(wheel, next);
-    });
-}
-
-function chosenPushDays() {
-    return pushDayInputs.filter(input => input.checked).map(input => Number(input.value));
-}
-
-function syncPushRepeatLabel() {
-    const days = chosenPushDays();
-    pushRepeatSummary.textContent = days.length
-        ? days.map(day => ['일', '월', '화', '수', '목', '금', '토'][day]).join(' · ') + ' 반복'
-        : '반복 안 함 · 다음 미션일에 한 번';
-}
-
-for (const input of pushDayInputs) input.addEventListener('change', syncPushRepeatLabel);
-
-function lockPushInputs(busy) {
-    pushEnabled.disabled = busy;
-    const keepScheduleLocked = busy || !pushEnabled.checked;
-    for (const input of pushDayInputs) input.disabled = keepScheduleLocked;
-    for (const wheel of pushWheels) {
-        wheel.setAttribute('aria-disabled', keepScheduleLocked);
-        wheel.tabIndex = keepScheduleLocked ? -1 : 0;
-        for (const option of wheel.children) option.disabled = keepScheduleLocked;
-    }
-    pushSubmit.disabled = busy || !pushSettingsAvailable;
-}
-
-function setPushInputs({ enabled, time = '21:00', repeatDays = defaultPushDays, locked }) {
-    pushEnabled.checked = enabled;
-    const [hour, minute] = time.split(':').map(Number);
-    const indices = [(hour % 12 || 12) - 1, minute, hour >= 12 ? 1 : 0];
-    pushWheels.forEach((wheel, i) => scrollPushWheel(wheel, indices[i]));
-    for (const input of pushDayInputs) input.checked = repeatDays.includes(Number(input.value));
-    syncPushRepeatLabel();
-    lockPushInputs(locked);
-}
-
-pushEnabled.addEventListener('change', () => lockPushInputs(false));
-
-async function openPushSettings() {
-    const version = ++pushDialogVersion;
-    const uid = currentUserUid;
-    const restriction = platformPushRestriction();
-    pushSettingsAvailable = false;
-    pushMessage.textContent = restriction || '이 기기의 알림 설정을 확인하는 중이에요.';
-    pushDialog.showModal();
-    setPushInputs({ enabled: false, locked: !restriction });
-    if (restriction) return;
-    try {
-        const saved = savedPushRegistration();
-        const config = await pushRequest('status', { token: saved?.uid === uid ? saved.token : null });
-        if (version !== pushDialogVersion || !pushDialog.open || uid !== currentUserUid) return;
-        pushSettingsAvailable = true;
-        setPushInputs({ ...config, locked: false });
-        pushMessage.textContent = Notification.permission === 'denied'
-            ? '브라우저나 기기의 알림 설정에서 허용한 뒤 다시 시도해 주세요.' : '';
-    } catch {
-        if (version !== pushDialogVersion || !pushDialog.open) return;
-        pushMessage.textContent = '알림 서버에 연결하지 못했어요. 잠시 후 다시 열어 주세요.';
-        lockPushInputs(false);
-    }
-}
-
-async function registerPushWorker() {
-    const registration = await navigator.serviceWorker.register('./firebase-messaging-sw.js');
-    if (registration.active) return registration;
-    const worker = registration.installing || registration.waiting;
-    if (!worker) throw new Error('알림 서비스 워커를 시작하지 못했어요.');
-    await new Promise((resolve, reject) => {
-        const check = () => {
-            if (worker.state === 'activated') finish();
-            else if (worker.state === 'redundant') finish(new Error('알림 서비스 워커를 시작하지 못했어요.'));
-        };
-        const finish = error => {
-            clearTimeout(timeout);
-            worker.removeEventListener('statechange', check);
-            if (error) reject(error);
-            else resolve();
-        };
-        const timeout = setTimeout(() => finish(new Error('알림 서비스 워커의 응답이 없어요.')), 8000);
-        worker.addEventListener('statechange', check);
-        check();
-    });
-    return registration;
-}
-
-async function savePushSettings(event) {
-    event.preventDefault();
-    if (!pushSettingsAvailable || pushEnabled.disabled) return;
-    const enabled = pushEnabled.checked;
-    pushWheels.forEach(syncPushWheel);
-    const time = readPushTime();
-    const repeatDays = chosenPushDays();
-    const uid = currentUserUid;
-    const saved = savedPushRegistration();
-    const currentToken = saved?.uid === uid ? saved.token : null;
-    pushDialog.dataset.saving = 'true';
-    lockPushInputs(true);
-    pushMessage.textContent = '';
-    try {
-        if (!enabled) {
-            if (currentToken) {
-                await pushRequest('disable', { token: currentToken });
-                localStorage.removeItem(pushTokenKey);
-            }
-        } else {
-            // Request permission while the Save tap still counts as a user gesture.
-            const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
-            if (permission !== 'granted') throw new Error('알림 권한이 필요해요. 브라우저나 기기 설정에서 허용해 주세요.');
-            const config = await pushRequest('status', { token: currentToken });
-            if (!config.vapidKey) throw new Error('Firebase의 웹 푸시 공개 키 설정이 필요해요.');
-            const messaging = await loadPushMessaging();
-            const registration = await registerPushWorker();
-            const token = await messaging.getToken({ vapidKey: config.vapidKey, serviceWorkerRegistration: registration });
-            if (!token || uid !== currentUserUid) throw new Error('이 기기를 등록하지 못했어요. 다시 시도해 주세요.');
-            await pushRequest('enable', { token, time, repeatDays, previousToken: currentToken });
-            localStorage.setItem(pushTokenKey, JSON.stringify({ token, uid }));
-            if (!foregroundHandlerInstalled) installPushForegroundHandler(messaging);
-        }
-        pushMessage.textContent = enabled ? `한국시간 ${time} 미션 알림을 켰어요.` : '이 기기의 미션 알림을 껐어요.';
-    } catch (error) {
-        pushMessage.textContent = error?.code && error.code !== 'functions/failed-precondition'
-            ? '알림 설정을 저장하지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요.' : error.message;
-    } finally {
-        delete pushDialog.dataset.saving;
-        lockPushInputs(false);
-    }
-}
-
-function installPushForegroundHandler(messaging) {
-    foregroundHandlerInstalled = true;
-    messaging.onMessage(({ notification }) => {
-        if (!notification || savedPushRegistration()?.uid !== currentUserUid || testMode) return;
-        if (document.visibilityState === 'visible') showAppNotice(notification.body || notification.title);
-    });
-}
-
-async function listenForPushReminders(uid) {
-    if (platformPushRestriction() || savedPushRegistration()?.uid !== uid || foregroundHandlerInstalled) return;
-    try {
-        const messaging = await loadPushMessaging();
-        const registration = await navigator.serviceWorker.getRegistration();
-        if (registration && uid === currentUserUid) installPushForegroundHandler(messaging);
-    } catch {
-        // Push availability should not block login or the study session.
-    }
-}
-
-async function disconnectPushOnLogout() {
-    const saved = savedPushRegistration();
-    if (testMode || !saved || saved.uid !== currentUserUid) return;
-    let timeout;
-    try {
-        await Promise.race([
-            pushRequest('disable', { token: saved.token }),
-            new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('push timeout')), 1500); })
-        ]);
-        localStorage.removeItem(pushTokenKey);
-    } catch {
-        // Try to invalidate the device's token if the settings function cannot be reached.
-        void loadPushMessaging().then(messaging => messaging.deleteToken()).catch(() => {});
-    } finally {
-        clearTimeout(timeout);
     }
 }
 
@@ -3059,9 +2721,19 @@ expressionSearchMore.addEventListener('click', () => {
 
         auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
 
-        auth.onAuthStateChanged((user) => {
+        auth.onAuthStateChanged(async (user) => {
             if (user) {
                 currentUserUid = user.uid;
+                try {
+                    const profile = await userDocument(user.uid).get({ source: 'server' });
+                    if (auth.currentUser?.uid !== user.uid) return;
+                    setFirstPasswordChange(profile.data()?.passwordChanged === false);
+                } catch (error) {
+                    if (auth.currentUser?.uid !== user.uid) return;
+                    alert('계정 상태를 확인하지 못했어요. 인터넷에 연결한 뒤 다시 로그인해 주세요.');
+                    await auth.signOut();
+                    return;
+                }
 
                 loginScreen.style.display = 'none'; 
                 headerActions.hidden = false;
@@ -3070,7 +2742,6 @@ expressionSearchMore.addEventListener('click', () => {
                 showEntryScreen();
                 fetchUserProgressFromFirestore();
                 checkAdminAccess(user.uid);
-                void listenForPushReminders(user.uid);
 
                 // 💡 [수정] 모바일 기기의 모든 스크롤 속성을 강제로 0으로 리셋
                 const forceScrollTop = () => {
@@ -3091,6 +2762,8 @@ expressionSearchMore.addEventListener('click', () => {
 
             } else {
                 currentUserUid = null;
+                setFirstPasswordChange(false);
+                if (passwordDialog.open) passwordDialog.close();
                 headerActions.hidden = true;
                 clearExpressionSearch();
                 progressReady = false;
@@ -3194,7 +2867,6 @@ expressionSearchMore.addEventListener('click', () => {
         endAutoQuiz();
         stopAll();
         if (!auth) return;
-        await disconnectPushOnLogout();
         await auth.signOut();
         location.reload();
     }
