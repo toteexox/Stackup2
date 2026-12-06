@@ -841,10 +841,12 @@ body .main-content { padding-top: 0 !important; }
 }
 .top-nav-row .nav-brand img { width: 26px; }
 .stack-status-bar #top-left-modes {
-    grid-column: 2; grid-row: 1; justify-content: center !important; margin: 0; gap: 5px;
+    grid-column: 1 / -1; grid-row: 1; justify-content: center !important;
+    margin: 0 auto; gap: 5px; width: min(100%, 575px); min-width: 0;
 }
 .stack-status-bar #top-left-modes .mode-tab-btn {
-    flex: 0 0 auto !important; inline-size: 70px; padding: 0 5px !important; height: 33px !important;
+    flex: 1 1 0 !important; min-width: 0; max-width: 140px;
+    padding: 0 5px !important; height: 33px !important;
     font-size: 13px !important; border-radius: 8px !important; white-space: nowrap;
     border: 1px solid transparent !important; background: transparent !important;
 }
