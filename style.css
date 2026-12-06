@@ -1346,9 +1346,35 @@ body:not(.stack-home) #main-scroll-area { padding-top: 12px !important; }
     width: 40px; height: 40px; padding: 0; font-size: 20px; line-height: 1;
     background: transparent; border: 0;
 }
+.mypage-tools > button[aria-label] { position: relative; }
+.mypage-tools > button[aria-label]:not([title])::after {
+    content: attr(aria-label); display: none; position: absolute; z-index: 2;
+    top: calc(100% + 4px); left: 50%; transform: translateX(-50%);
+    padding: 6px 8px; border-radius: 6px; background: #26354a; color: #fff;
+    font-size: 12px; font-weight: 700; line-height: 1.25; white-space: nowrap; pointer-events: none;
+}
+.mypage-tools > button[aria-label]:not([title]):focus-visible::after { display: block; }
+@media (hover: hover) {
+    .mypage-tools > button[aria-label]:not([title]):hover::after { display: block; }
+}
+.mypage-tools > .mypage-logout[aria-label]::after { left: auto; right: 0; transform: none; }
 .mypage-tools .mypage-logout {
-    min-height: 34px; padding: 0 8px; border: 0; background: #c73232; color: #fff;
-    font-size: 12px; white-space: nowrap;
+    color: #111;
+}
+.logout-icon { position: relative; width: 24px; height: 24px; }
+.logout-icon::before {
+    content: ''; position: absolute; inset: 2px auto 2px 2px; width: 14px; box-sizing: border-box;
+    border: 2.5px solid currentColor; border-radius: 4px;
+    clip-path: polygon(0 0, 100% 0, 100% 30%, 74% 30%, 74% 70%, 100% 70%, 100% 100%, 0 100%);
+}
+.logout-arrow {
+    position: absolute; top: 11px; right: 2px; width: 13px; height: 2px;
+    border-radius: 2px; background: currentColor;
+}
+.logout-arrow::after {
+    content: ''; position: absolute; top: 50%; right: 0; width: 7px; height: 7px;
+    border: solid currentColor; border-width: 2px 2px 0 0;
+    transform: translateY(-50%) rotate(45deg);
 }
 .mypage-chapters h3 { margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border); font-size: clamp(15px, 2.3vw, 20px); }
 #chapter-stats-list { display: grid; gap: 10px; }

@@ -24,7 +24,7 @@
         #app-loading-message { margin: 0; font-size: 14px; }
         .app-starting > :is(.main-content, .sidebar, #login-screen, #scrollTopBtn) { visibility: hidden; }
     </style>
-    <link rel="stylesheet" href="style.css?v=20261206-loading-fix">
+    <link rel="stylesheet" href="style.css?v=20261206-mypage-tooltips">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=optional" rel="stylesheet">
@@ -182,11 +182,13 @@
                     <div class="mypage-heading">
                         <h2 class="section-title">마이페이지</h2>
                         <div class="mypage-tools">
-                            <button type="button" id="admin-open-test" class="study-action mypage-icon" aria-label="테스트 모드 열기" title="테스트 모드 열기" onclick="switchTestMode(true)" hidden>👾</button>
-                            <button id="member-admin-button" type="button" class="study-action mypage-icon" aria-label="관리자 화면" title="관리자 화면" aria-haspopup="dialog" onclick="openMemberAdmin()" hidden>👑</button>
-                            <button type="button" class="study-action mypage-icon mypage-gear" aria-label="학습 설정" title="학습 설정" aria-haspopup="dialog"
+                            <button type="button" id="admin-open-test" class="study-action mypage-icon" aria-label="테스트 모드 열기" onclick="switchTestMode(true)" hidden>👾</button>
+                            <button id="member-admin-button" type="button" class="study-action mypage-icon" aria-label="관리자 화면" aria-haspopup="dialog" onclick="openMemberAdmin()" hidden>👑</button>
+                            <button type="button" class="study-action mypage-icon mypage-gear" aria-label="학습 설정" aria-haspopup="dialog"
                                 onclick="document.getElementById('mypage-settings').showModal()">⚙️</button>
-                            <button type="button" class="study-action mypage-logout" onclick="handleLogout()">로그아웃</button>
+                            <button type="button" class="study-action mypage-icon mypage-logout" aria-label="로그아웃" onclick="handleLogout()">
+                                <span class="logout-icon" aria-hidden="true"><span class="logout-arrow"></span></span>
+                            </button>
                         </div>
                     </div>
                     <section class="mypage-card mypage-chapters mypage-overall" aria-labelledby="overall-stats-title">
