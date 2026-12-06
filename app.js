@@ -2856,48 +2856,105 @@ jubDictionaryDialog.addEventListener('close', () => {
     if (!jubDictionaryDialog.open) jubLookupRequest?.abort();
 });
 
-function jubDictionaryDefinitions(html, language) {
+const jubDictionaryParts = new Map([
+    ['자', '자동사', 'vi.', 'Intransitive verb', 'intransitive'],
+    ['타', '타동사', 'vt.', 'Transitive verb', 'transitive'],
+    ['동', '동사', 'v.', 'Verb', 'verb'],
+    ['명', '명사', 'n.', 'Noun', '고유명사', '고유_명사', '의존명사', '의존_명사', 'noun', 'proper_noun'],
+    ['형', '형용사', 'adj.', 'Adjective', 'adjective'],
+    ['부', '부사', 'adv.', 'Adverb', 'adverb'],
+    ['대', '대명사', 'pron.', 'Pronoun', 'pronoun'],
+    ['한', '한정사', 'det.', 'Determiner', '관형사', 'determiner'],
+    ['감', '감탄사', 'interj.', 'Interjection', 'interjection'],
+    ['전', '전치사', 'prep.', 'Preposition', 'preposition'],
+    ['후', '후치사', 'postp.', 'Postposition', 'postposition'],
+    ['접', '접속사', 'conj.', 'Conjunction', 'conjunction'],
+    ['조', '조사', 'part.', 'Particle', 'particle'],
+    ['수', '수사', 'num.', 'Numeral', 'numeral', 'classifier', 'counter'],
+    ['약', '약어', 'abbr.', 'Abbreviation', 'abbreviation'],
+    ['표현', '표현', 'phr.', 'Phrase', '합성어', '관용구', '숙어', '속담', 'phrase', 'proverb', 'idiom'],
+    ['접사', '접사', 'aff.', 'Affix', '접두사', '접미사', 'prefix', 'suffix', 'affix']
+].flatMap(([short, label, englishShort, englishLabel, ...aliases]) => {
+    const part = { short, label, englishShort, englishLabel };
+    return [label, ...aliases].map(alias => [alias, part]);
+}));
+
+function jubDictionaryDefinitions(html, language, edition) {
     const template = document.createElement('template');
     template.innerHTML = html;
     const languageMarker = template.content.getElementById(language);
     const heading = languageMarker?.closest('h2');
     if (!heading) return [];
 
-    const partOfSpeech = /^(?:Noun|Proper_noun|Verb|Adjective|Adverb|Pronoun|Determiner|Interjection|Conjunction|Preposition|Postposition|Particle|Numeral|Classifier|Counter|Abbreviation|Phrase|Proverb|Idiom|Prefix|Suffix|Affix)(?:_\d+)?$/i;
-    const definitions = new Set();
-    let inDefinitionSection = false;
+    const definitions = new Map();
+    let partOfSpeech;
+    let definitionHeadingLevel = 0;
     for (let block = (heading.closest('.mw-heading') || heading).nextElementSibling; block; block = block.nextElementSibling) {
         const title = block.matches('h2,h3,h4,h5,h6') ? block
             : block.matches('.mw-heading') ? block.querySelector('h2,h3,h4,h5,h6') : null;
         if (title?.tagName === 'H2') break;
-        if (title) inDefinitionSection = partOfSpeech.test(title.id || title.querySelector('.mw-headline')?.id);
-        if (!inDefinitionSection || !block.matches('ol')) continue;
+        if (title) {
+            const level = Number(title.tagName[1]);
+            const id = title.id || title.querySelector('.mw-headline')?.id || '';
+            const part = jubDictionaryParts.get(id.replace(/_\d+$/, '').toLowerCase());
+            if (part) {
+                definitionHeadingLevel = level;
+                partOfSpeech = part;
+            } else if (edition !== 'ko' || level <= definitionHeadingLevel) {
+                definitionHeadingLevel = 0;
+                partOfSpeech = undefined;
+            }
+        }
+        if (!partOfSpeech || !block.matches('ol')) continue;
         for (const item of block.children) {
             if (!item.matches('li')) continue;
             const definition = item.cloneNode(true);
             definition.querySelectorAll('dl, ul, ol, style, script, sup.reference').forEach(child => child.remove());
-            const text = definition.textContent.replace(/\s+/g, ' ').trim();
-            if (text) definitions.add(text);
-            if (definitions.size === 8) return [...definitions];
+            const senseParts = new Set();
+            let text = definition.textContent.replace(/\s+/g, ' ').trim().replace(/^\(([^)]+)\)\s*/, (prefix, labels) => {
+                const remaining = labels.split(/[,·]/).map(label => label.trim()).filter(label => {
+                    const part = jubDictionaryParts.get(label.toLowerCase());
+                    if (part?.short !== '자' && part?.short !== '타') return true;
+                    senseParts.add(part);
+                    return false;
+                });
+                if (!senseParts.size) return prefix;
+                return remaining.length ? '(' + remaining.join(', ') + ') ' : '';
+            });
+            const parts = senseParts.size ? [...senseParts] : [partOfSpeech];
+            if (edition === 'en' && language === 'Korean') {
+                // Korean headwords use short English equivalents in the popup.
+                if (parts.some(part => ['동', '자', '타'].includes(part.short))) {
+                    text = text.replace(/^((?:\([^()]+\)\s+)*)to\s+(?=[a-z])/i, '$1');
+                } else if (partOfSpeech.short === '형') {
+                    text = text.replace(/^\(to be\)\s+/i, '');
+                }
+            }
+            const key = parts.map(part => part.short).join(',') + ':' + text;
+            if (text) definitions.set(key, { text, parts });
+            if (definitions.size === 8) return [...definitions.values()];
         }
     }
-    return [...definitions];
+    return [...definitions.values()];
 }
 
-async function fetchJubDictionary(term, language, signal) {
+async function fetchJubDictionary(term, language, edition, signal) {
     const params = new URLSearchParams({
         action: 'parse', prop: 'text', format: 'json', formatversion: '2',
         origin: '*', redirects: '1', disableeditsection: '1', page: term
     });
-    const response = await fetch('https://en.wiktionary.org/w/api.php?' + params, {
+    const response = await fetch(`https://${edition}.wiktionary.org/w/api.php?` + params, {
         signal, credentials: 'omit', referrerPolicy: 'no-referrer'
     });
     if (!response.ok) throw new Error('Dictionary request failed');
     const data = await response.json();
     if (data.error?.code === 'missingtitle' || data.error?.code === 'invalidtitle') return null;
     if (!data.parse?.text) throw new Error('Dictionary entry unavailable');
-    const definitions = jubDictionaryDefinitions(data.parse.text, language);
-    return definitions.length ? { title: data.parse.title || term, definitions } : null;
+    const definitions = jubDictionaryDefinitions(data.parse.text, language, edition);
+    return definitions.length ? {
+        url: `https://${edition}.wiktionary.org/wiki/` + encodeURIComponent(data.parse.title || term),
+        definitions
+    } : null;
 }
 
 async function searchJubDictionary(event) {
@@ -2916,33 +2973,61 @@ async function searchJubDictionary(event) {
     jubDictionaryStatus.textContent = '검색 중…';
     const timeout = setTimeout(() => request.abort(), 10000);
 
-    try {
-        const language = /\p{Script=Hangul}/u.test(term) ? 'Korean' : 'English';
-        let entry = await fetchJubDictionary(term, language, request.signal);
-        if (!entry && language === 'English' && term.toLowerCase() !== term) {
-            entry = await fetchJubDictionary(term.toLowerCase(), language, request.signal);
+    const koreanTerm = /\p{Script=Hangul}/u.test(term);
+    const koreanStem = /^([가-힣]+?)(?:한|하는|합니다|해요|해서|했다|했어요|했던)$/.exec(term)?.[1];
+    const fallback = koreanStem && koreanStem + '하다';
+    const editions = [
+        { code: 'ko', language: koreanTerm ? '한국어' : '영어' },
+        { code: 'en', language: koreanTerm ? 'Korean' : 'English' }
+    ];
+    const lookUp = word => Promise.allSettled(editions.map(async ({ code, language }) => {
+        const entry = await fetchJubDictionary(word, language, code, request.signal);
+        if (entry || koreanTerm || word.toLowerCase() === word) return entry;
+        return fetchJubDictionary(word.toLowerCase(), language, code, request.signal);
+    }));
+    let results = await lookUp(term);
+    let matchedTerm = term;
+    if (!request.signal.aborted && fallback && fallback !== term &&
+        !results.some(result => result.status === 'fulfilled' && result.value)) {
+        const fallbackResults = await lookUp(fallback);
+        if (fallbackResults.some(result => result.status === 'fulfilled' && result.value)) {
+            results = fallbackResults;
+            matchedTerm = fallback;
         }
-        if (request !== jubLookupRequest || !jubDictionaryDialog.open) return;
-        if (!entry) {
-            jubDictionaryStatus.textContent = '뜻을 찾지 못했어요. 한국어 동사나 형용사는 기본형으로 검색해 보세요.';
-            return;
-        }
-        document.getElementById('jub-dictionary-result-title').textContent = entry.title;
-        document.getElementById('jub-dictionary-definitions').replaceChildren(
-            ...entry.definitions.map(definition => element('li', '', definition))
-        );
-        document.getElementById('jub-dictionary-source').href =
-            'https://en.wiktionary.org/wiki/' + encodeURIComponent(entry.title);
-        jubDictionaryStatus.textContent = '';
-        jubDictionaryResults.hidden = false;
-    } catch {
-        if (request === jubLookupRequest && jubDictionaryDialog.open) {
-            jubDictionaryStatus.textContent = '사전 결과를 불러오지 못했어요. 잠시 후 다시 검색해 주세요.';
-        }
-    } finally {
-        clearTimeout(timeout);
-        if (request === jubLookupRequest) jubLookupRequest = null;
     }
+    clearTimeout(timeout);
+    if (request !== jubLookupRequest || !jubDictionaryDialog.open) return;
+    jubLookupRequest = null;
+    document.getElementById('jub-dictionary-result-title').textContent = term + '의 검색결과';
+    results.forEach((result, index) => {
+        const { code } = editions[index];
+        const section = document.getElementById('jub-dictionary-' + code);
+        const entry = result.status === 'fulfilled' ? result.value : null;
+        section.querySelector('ol').replaceChildren(
+            ...(entry?.definitions || []).map(({ text, parts }) => {
+                const row = element('li');
+                for (const part of parts) {
+                    const short = code === 'en' ? part.englishShort : part.short;
+                    const label = code === 'en' ? part.englishLabel : part.label;
+                    const badge = element('span', 'jub-dictionary-badge', short);
+                    badge.lang = code;
+                    badge.title = label;
+                    badge.setAttribute('role', 'img');
+                    badge.setAttribute('aria-label', label);
+                    row.append(badge);
+                }
+                row.append(document.createTextNode(text));
+                return row;
+            })
+        );
+        section.querySelector('.jub-dictionary-entry-status').textContent = entry ? ''
+            : result.status === 'rejected' ? '사전 결과를 불러오지 못했어요.' : '이 사전에 등록된 뜻을 찾지 못했어요.';
+        const link = section.querySelector('.jub-dictionary-source-link');
+        link.hidden = !entry;
+        if (entry) link.href = entry.url;
+    });
+    jubDictionaryStatus.textContent = matchedTerm !== term ? '사전 기본형 ‘' + matchedTerm + '’의 뜻이에요.' : '';
+    jubDictionaryResults.hidden = false;
 }
 
 function jubIconButton(label, action) {
