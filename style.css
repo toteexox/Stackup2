@@ -777,6 +777,9 @@ body.mission-study #sidebar, body.mission-study #study-menu-toggle { display: no
 .sticky-header #top-left-modes .mode-tab-btn.active { background: #fff !important; color: #194480 !important; }
 #home-mission-audio { justify-content: flex-end; }
 .mission-share-button { display: inline-flex; align-items: center; gap: 7px; background: #e9f2ff; }
+#home-mission-audio .mission-share-button[aria-disabled="true"] {
+    background: #eceff2; border-color: #d7dde4; color: #596575;
+}
 .mission-share-icon {
     position: relative; display: inline-grid; place-items: start center; width: 15px; height: 17px;
     font-size: 15px; line-height: 12px;
@@ -1220,6 +1223,14 @@ body.mission-study #study-tuktak-button { display: none; }
 .jub-dictionary-source-link { font-size: 12px; }
 .jub-dictionary-source { margin-top: 10px; font-size: 12px; }
 #jub-edit-ipa { width: 100%; padding: 9px; border: 1px solid #c6d6ee; border-radius: 8px; font: inherit; }
+.jub-ipa-entry { display: grid; }
+.jub-ipa-entry > * { grid-area: 1 / 1; min-width: 0; }
+#jub-ipa-preview {
+    align-self: center; padding: 10px; pointer-events: none; overflow-wrap: anywhere;
+}
+.jub-ipa-entry:has(#jub-ipa-preview:not([hidden])):not(:focus-within) #jub-edit-ipa { color: transparent; }
+.jub-ipa-entry:focus-within #jub-ipa-preview { visibility: hidden; }
+.jub-ipa-unresolved { color: #a34315; font-weight: 750; }
 #jub-generate {
     min-height: 42px; border: 1px solid #a5d8ff; border-radius: 10px;
     color: #1864ab; background: #e7f5ff; font-weight: 800; cursor: pointer;

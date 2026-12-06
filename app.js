@@ -474,7 +474,7 @@ function startHomeMission(action, button) {
     else if (mission.date > FIRST_MISSION) startDailyReview(mission, button);
 }
 
-const HOME_PREVIEW_KEY = 'stackup.home-preview.v1';
+const HOME_PREVIEW_KEY = 'stackup.home-preview.v2';
 const HOME_PREVIEW_SECTIONS = ['today-missions', 'tracker-chapters'];
 const HOME_PREVIEW_TAGS = new Set(['article', 'button', 'div', 'h3', 'p', 'section', 'span', 'strong']);
 
@@ -657,16 +657,18 @@ function renderStackUpHome() {
             button.disabled = !studyCatalog[chapter]?.[part];
             const cards = makeChapterCards(chapter, [part]);
             const total = new Set(cards.map(cardKey)).size;
-            const counts = statsFor(cards);
-            const summary = Object.keys(RATINGS).map(status => status + ' ' + counts[status] + '문장').join(', ');
+            const counts = Object.entries(statsFor(cards));
+            const unrated = total - counts.reduce((sum, [, count]) => sum + count, 0);
+            counts.push(['미평가', unrated]);
+            const summary = counts.map(([status, count]) => status + ' ' + count + '문장').join(', ');
             button.setAttribute('aria-label', `챕터 ${chapter} ${label}, ${rounds}회독, ${total}문장, ${summary}`);
             const stamp = element('span', 'tracker-stamp', String(rounds));
             stamp.setAttribute('aria-hidden', 'true');
             const scores = element('div', 'tracker-scores');
-            Object.keys(RATINGS).forEach((status, index) => {
+            counts.forEach(([status, count], index) => {
                 if (index) scores.append(element('span', 'tracker-divider', '/'));
-                const value = element('span', 'tracker-score', String(counts[status]));
-                value.dataset.rating = status;
+                const value = element('span', 'tracker-score', String(count));
+                value.dataset.rating = status === '미평가' ? 'unrated' : status;
                 value.title = status;
                 scores.append(value);
             });
@@ -681,31 +683,41 @@ function renderStackUpHome() {
     if (progressReady && currentUserUid && !testMode && !mission?.makeup && date === today) cacheHomePreview(today);
 }
 
+function missionShareComplete(date) {
+    return progressReady && missionForDay(date) &&
+        missionCompletionTimes(date, missionState.days?.[date]).every(time => Number.isFinite(Date.parse(time)));
+}
+
 function renderHomeMissionRecording() {
     const previous = previousGraceMission();
     const mission = displayedHomeMission();
     const date = mission?.date || kstDay();
     const audio = document.getElementById('home-mission-audio');
-    const recordingDate = mission?.makeup || missionRecordings.has(date) ? date
+    const recordingDate = mission || missionRecordings.has(date) ? date
         : previous && missionRecordings.has(previous.date) ? previous.date : date;
     const clip = missionRecordings.get(recordingDate);
-    const recordingMission = missionForDay(recordingDate);
-    const recordingDay = missionState.days?.[recordingDate];
-    audio.hidden = !clip;
+    audio.hidden = !clip && !mission;
     audio.replaceChildren();
-    if (clip) {
-        const image = recordingMission && missionCompletionTimes(recordingDate, recordingDay).every(Boolean)
-            ? (clip.certificationImage ||= makeCertificationImage(recordingMission, recordingDay)) : null;
-        const share = missionButton('공유하기', 'study-action mission-share-button', () => {
-            if (image) return shareCertification(clip, image);
-            return shareRecordingFile(clip, document.getElementById('home-mission-notice'));
-        });
-        share.setAttribute('aria-label', image ? '인증 이미지와 녹음 공유하기' : '오늘 녹음 공유하기');
-        const icon = element('span', 'mission-share-icon', '↑');
-        icon.setAttribute('aria-hidden', 'true');
-        share.prepend(icon);
-        audio.append(share, missionButton('음성 파일 저장', 'study-action', () => downloadMissionFile(clip)));
-    }
+    if (audio.hidden) return;
+    const share = missionButton('공유하기', 'study-action mission-share-button', () => {
+        if (!missionShareComplete(recordingDate)) {
+            const notice = document.getElementById('mission-share-notice');
+            if (!notice.open) notice.showModal();
+            return;
+        }
+        expireMissionRecordings();
+        const currentClip = missionRecordings.get(recordingDate);
+        if (!currentClip) return showAppNotice('이 기기에 저장된 미션 녹음이 없어요.');
+        const image = makeCertificationImage(missionForDay(recordingDate), missionState.days?.[recordingDate]);
+        if (!image) return showAppNotice('인증 사진을 만들지 못했어요. 다시 시도해 주세요.');
+        return shareCertification(currentClip, image);
+    });
+    share.setAttribute('aria-disabled', String(!clip || !missionShareComplete(recordingDate)));
+    const icon = element('span', 'mission-share-icon', '↑');
+    icon.setAttribute('aria-hidden', 'true');
+    share.prepend(icon);
+    audio.append(share);
+    if (clip) audio.append(missionButton('음성 파일 저장', 'study-action', () => downloadMissionFile(clip)));
 }
 
 function renderMissionCalendar() {
@@ -1100,22 +1112,6 @@ function downloadMissionFile(clip) {
     link.click();
     link.remove();
     if (!clip.url) setTimeout(() => URL.revokeObjectURL(href), 30000);
-}
-
-async function shareRecordingFile(clip, status) {
-    try {
-        if (navigator.share && navigator.canShare?.({ files: [clip.file] })) {
-            await navigator.share({ files: [clip.file] });
-            return;
-        }
-    } catch (error) {
-        if (error.name === 'AbortError') return;
-    }
-    if (status) {
-        status.textContent = '카카오톡에서 내려받은 음성 파일을 첨부해 주세요.';
-        status.hidden = false;
-    }
-    downloadMissionFile(clip);
 }
 
 function priorCards(date) {
@@ -2742,6 +2738,7 @@ const jubEditorForm = jubEditorDialog.querySelector('form');
 const jubEnglish = jubEditorForm.elements.english;
 const jubKorean = jubEditorForm.elements.korean;
 const jubIpa = jubEditorForm.elements.ipa;
+const jubIpaPreview = document.getElementById('jub-ipa-preview');
 const jubGeneratedFields = document.getElementById('jub-generated-fields');
 const jubStatus = document.getElementById('jub-edit-status');
 const jubGenerate = document.getElementById('jub-generate');
@@ -2837,6 +2834,7 @@ function fillJubDraft(draft, existing) {
 function resetJubGeneratedFields(draft) {
     draft.generatedEnglish = null;
     jubGeneratedFields.hidden = true;
+    jubIpaPreview.hidden = true;
     for (const field of [jubKorean, jubIpa]) {
         field.value = '';
         field.disabled = true;
@@ -3082,6 +3080,8 @@ jubEnglish.addEventListener('input', () => {
     jubStatus.textContent = '';
 });
 
+jubIpa.addEventListener('input', () => { jubIpaPreview.hidden = true; });
+
 jubEditorDialog.addEventListener('close', () => {
     if (jubEditorDialog.open) return;
     const draft = jubDraft;
@@ -3229,16 +3229,19 @@ function jubWeakAuxiliary(english, tokens, words, index) {
 }
 
 async function makeJubIpa(english) {
-    if (/[^a-z\p{P}\s]/iu.test(english)) return '';
-    const tokens = [...english.matchAll(/[a-z]+(?:['’][a-z]+)*/gi)];
+    const tokens = [...english.matchAll(/[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}\p{N}]+)*|[\p{S}\u200d\ufe0f]+/gu)];
     const words = tokens.map(token => token[0].toLowerCase().replaceAll('’', "'"));
-    if (!words.length) return '';
-    const dictionary = await loadJubDictionary();
-    const pronunciations = words.map(word =>
-        jubPronunciationOverrides.get(word) || (Object.hasOwn(dictionary, word) ? dictionary[word] : ''));
-    if (pronunciations.some(word => !word)) return '';
-    return '/' + pronunciations.map((pronunciation, index) =>
-        jubWeakAuxiliary(english, tokens, words, index) || renderJubWordIpa(pronunciation)).join(' ') + '/';
+    const dictionary = words.some(word => /[a-z]/.test(word)) ? await loadJubDictionary() : {};
+    const parts = tokens.map(([text], index) => {
+        const word = words[index];
+        const pronunciation = jubPronunciationOverrides.get(word) ||
+            (Object.hasOwn(dictionary, word) ? dictionary[word] : '');
+        return pronunciation
+            ? { text: jubWeakAuxiliary(english, tokens, words, index) || renderJubWordIpa(pronunciation), unresolved: false }
+            : { text, unresolved: true };
+    });
+    if (!parts.length && english.trim()) parts.push({ text: english.trim(), unresolved: true });
+    return parts;
 }
 
 async function generateJubEditorDetails() {
@@ -3261,17 +3264,30 @@ async function generateJubEditorDetails() {
     if (!jubEditorDialog.open || jubDraft !== draft || draft.generation !== generation) return;
 
     const translated = translation.status === 'fulfilled' ? translation.value : '';
-    const ipa = pronunciation.status === 'fulfilled' ? pronunciation.value : '';
+    const parts = pronunciation.status === 'fulfilled' ? pronunciation.value : [];
+    const ipa = parts.length ? '/' + parts.map(part => part.text).join(' ') + '/' : '';
+    const hasUnresolved = parts.some(part => part.unresolved);
     const saved = draft.editing?.eng.trim() === english ? draft.editing : null;
     jubKorean.value = translated || jubKorean.value || saved?.kor || '';
     jubIpa.value = ipa || jubIpa.value || saved?.ipa || '';
+    jubIpaPreview.hidden = !hasUnresolved;
+    jubIpaPreview.replaceChildren();
+    if (hasUnresolved) {
+        jubIpaPreview.append('/');
+        parts.forEach(({ text, unresolved }, index) => {
+            if (index) jubIpaPreview.append(' ');
+            jubIpaPreview.append(unresolved ? element('span', 'jub-ipa-unresolved', text) : text);
+        });
+        jubIpaPreview.append('/');
+    }
     draft.generatedEnglish = english;
     jubGeneratedFields.hidden = false;
     jubKorean.disabled = false;
     jubIpa.disabled = false;
     jubStatus.textContent = [
         jubKorean.value ? '' : '해석을 가져오지 못했어요. 직접 입력해 주세요.',
-        jubIpa.value ? '' : '사전에서 확인하지 못한 발음기호는 직접 입력할 수 있어요.'
+        hasUnresolved ? '색으로 표시된 단어는 사전에서 찾지 못해 입력한 그대로 남겼어요.'
+            : jubIpa.value ? '' : '사전에서 확인하지 못한 발음기호는 직접 입력할 수 있어요.'
     ].filter(Boolean).join(' ');
     jubGenerate.disabled = false;
 }

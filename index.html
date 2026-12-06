@@ -22,7 +22,7 @@
         #app-startup-error[hidden] { display: none; }
         .app-starting > :is(.main-content, .sidebar, #login-screen, #scrollTopBtn) { visibility: hidden; }
     </style>
-    <link rel="stylesheet" href="style.css?v=20261206-dictionary-editor-spacing">
+    <link rel="stylesheet" href="style.css?v=20261206-partial-ipa-mission-share">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=optional" rel="stylesheet">
@@ -30,7 +30,7 @@
     <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
     <script defer src="data.js"></script>
-    <script defer src="app.js?v=20261206-dictionary-english-labels"></script>
+    <script defer src="app.js?v=20261206-partial-ipa-mission-share"></script>
 </head>
 
 <body class="lang-ko hide-details app-starting">
@@ -169,7 +169,8 @@
                         <div class="tracker-score-key" aria-label="성취도 표시 순서">
                             <span class="tracker-score" data-rating="술술">술술</span><span>/</span>
                             <span class="tracker-score" data-rating="버벅">버벅</span><span>/</span>
-                            <span class="tracker-score" data-rating="막힘">막힘</span>
+                            <span class="tracker-score" data-rating="막힘">막힘</span><span>/</span>
+                            <span class="tracker-score" data-rating="unrated">미평가</span>
                         </div>
                         <div id="tracker-chapters"></div>
                     </section>
@@ -400,7 +401,10 @@
             <label for="jub-edit-korean">한글 뜻</label>
             <textarea id="jub-edit-korean" name="korean" rows="2" disabled></textarea>
             <label for="jub-edit-ipa">미국식 발음기호</label>
-            <input id="jub-edit-ipa" name="ipa" type="text" placeholder="/발음기호/" disabled>
+            <div class="jub-ipa-entry">
+                <input id="jub-edit-ipa" name="ipa" type="text" placeholder="/발음기호/" disabled>
+                <div id="jub-ipa-preview" aria-hidden="true" hidden></div>
+            </div>
         </div>
         <div class="study-actions jub-editor-actions">
             <p id="jub-edit-status" role="status"></p>
@@ -634,6 +638,13 @@
 <dialog id="recording-rating-required" class="quiz-tool-dialog" aria-labelledby="recording-rating-required-title">
     <form method="dialog">
         <h2 id="recording-rating-required-title">성취도를 체크해야 미션이 완료됩니다.</h2>
+        <div class="study-actions"><button type="submit" class="study-action" autofocus>확인</button></div>
+    </form>
+</dialog>
+
+<dialog id="mission-share-notice" class="quiz-tool-dialog" aria-labelledby="mission-share-notice-title">
+    <form method="dialog">
+        <h2 id="mission-share-notice-title">모든 미션을 완료해주세요.</h2>
         <div class="study-actions"><button type="submit" class="study-action" autofocus>확인</button></div>
     </form>
 </dialog>
