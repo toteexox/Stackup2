@@ -1,5 +1,5 @@
 /* fsrs.js */
-(()=>{var K=Object.defineProperty;var V=(n,t,e)=>t in n?K(n,t,{enumerable:!0,configurable:!0,writable:!0,value:e}):n[t]=e;var _=(n,t,e)=>V(n,typeof t!="symbol"?t+"":t,e);var G=class n extends Error{constructor(t="FSRS Error"){var e;super(t),this.name="FSRSError",(e=Error.captureStackTrace)==null||e.call(Error,this,n)}},f=class n extends G{constructor(t){var e;super(t),this.name="FSRSValidationError",(e=Error.captureStackTrace)==null||e.call(Error,this,n)}},h=(n=>(n[n.New=0]="New",n[n.Learning=1]="Learning",n[n.Review=2]="Review",n[n.Relearning=3]="Relearning",n))(h||{}),o=(n=>(n[n.Manual=0]="Manual",n[n.Again=1]="Again",n[n.Hard=2]="Hard",n[n.Good=3]="Good",n[n.Easy=4]="Easy",n))(o||{}),d=class n{static card(t){return{...t,state:n.state(t.state),due:n.time(t.due),last_review:t.last_review?n.time(t.last_review):void 0}}static rating(t){if(typeof t=="string"){let e=t.charAt(0).toUpperCase(),s=t.slice(1).toLowerCase(),i=o[`${e}${s}`];if(i===void 0)throw new f(`Invalid rating:[${t}]`);return i}else if(typeof t=="number")return t;throw new f(`Invalid rating:[${t}]`)}static state(t){if(typeof t=="string"){let e=t.charAt(0).toUpperCase(),s=t.slice(1).toLowerCase(),i=h[`${e}${s}`];if(i===void 0)throw new f(`Invalid state:[${t}]`);return i}else if(typeof t=="number")return t;throw new f(`Invalid state:[${t}]`)}static time(t){if(t instanceof Date)return t;let e=new Date(t);if(typeof t=="object"&&t!==null&&!Number.isNaN(Date.parse(t)||+e))return e;if(typeof t=="string"){let s=Date.parse(t);if(Number.isNaN(s))throw new f(`Invalid date:[${t}]`);return new Date(s)}else if(typeof t=="number")return new Date(t);throw new f(`Invalid date:[${t}]`)}static review_log(t){return{...t,due:n.time(t.due),rating:n.rating(t.rating),state:n.state(t.state),review:n.time(t.review)}}};/* istanbul ignore next -- @preserve */Date.prototype.scheduler=function(n,t){return p(this,n,t)};/* istanbul ignore next -- @preserve */Date.prototype.diff=function(n,t){return M(this,n,t)};/* istanbul ignore next -- @preserve */Date.prototype.format=function(){return J(this)};/* istanbul ignore next -- @preserve */Date.prototype.dueFormat=function(n,t,e){return Q(this,n,t,e)};function p(n,t,e){return new Date(e?d.time(n).getTime()+t*24*60*60*1e3:d.time(n).getTime()+t*60*1e3)}function M(n,t,e){if(!n||!t)throw new f("Invalid date");let s=d.time(n).getTime()-d.time(t).getTime(),i=0;switch(e){case"days":i=Math.floor(s/(1440*60*1e3));break;case"minutes":i=Math.floor(s/(60*1e3));break}return i}function J(n){let t=d.time(n),e=t.getFullYear(),s=t.getMonth()+1,i=t.getDate(),r=t.getHours(),a=t.getMinutes(),l=t.getSeconds();return`${e}-${N(s)}-${N(i)} ${N(r)}:${N(a)}:${N(l)}`}function N(n){return n<10?`0${n}`:`${n}`}var H=[60,60,24,31,12],z=["second","min","hour","day","month","year"];function Q(n,t,e,s=z){n=d.time(n),t=d.time(t),s.length!==z.length&&(s=z);let i=n.getTime()-t.getTime(),r=0;for(i/=1e3,r=0;r<H.length&&!(i<H[r]);r++)i/=H[r];return`${Math.floor(i)}${e?s[r]:""}`}/* istanbul ignore next -- @preserve *//* istanbul ignore next -- @preserve *//* istanbul ignore next -- @preserve */var tt=Object.freeze([o.Again,o.Hard,o.Good,o.Easy]),et=[{start:2.5,end:7,factor:.15},{start:7,end:20,factor:.1},{start:20,end:1/0,factor:.05}];function st(n,t,e){let s=1;for(let a of et)s+=a.factor*Math.max(Math.min(n,a.end)-a.start,0);n=Math.min(n,e);let i=Math.max(2,Math.round(n-s)),r=Math.min(Math.round(n+s),e);return n>t&&(i=Math.max(i,t+1)),i=Math.min(i,r),{min_ivl:i,max_ivl:r}}function x(n,t,e){return Math.min(Math.max(n,t),e)}function w(n,t){let e=10**t;return Math.round(n*e)/e}function it(n,t){let e=Date.UTC(n.getUTCFullYear(),n.getUTCMonth(),n.getUTCDate()),s=Date.UTC(t.getUTCFullYear(),t.getUTCMonth(),t.getUTCDate());return Math.floor((s-e)/864e5)}var nt=n=>{let t=n.slice(-1),e=parseInt(n.slice(0,-1),10);if(Number.isNaN(e)||!Number.isFinite(e)||e<0)throw new f(`Invalid step value: ${n}`);switch(t){case"m":return e;case"h":return e*60;case"d":return e*1440;default:throw new f(`Invalid step unit: ${n}, expected m/h/d`)}},rt=(n,t,e)=>{let s=t===h.Relearning||t===h.Review?n.relearning_steps:n.learning_steps,i=s.length;if(i===0||e>=i)return{};let r=s[0],a=nt,l=()=>a(r),c=()=>{if(i===1)return Math.round(a(r)*1.5);let y=s[1];return Math.round((a(r)+a(y))/2)},u=y=>y<0||y>=i?null:s[y],m=y=>a(y),g={},v=u(Math.max(0,e));if(t===h.Review)return g[o.Again]={scheduled_minutes:a(v),next_step:0},g;{g[o.Again]={scheduled_minutes:l(),next_step:0},g[o.Hard]={scheduled_minutes:c(),next_step:e};let y=u(e+1);if(y){let A=m(y);A&&(g[o.Good]={scheduled_minutes:Math.round(A),next_step:e+1})}}return g};function at(){let n=this.review_time.getTime(),t=this.current.reps,e=this.current.difficulty*this.current.stability;return`${n}_${t}_${e}`}var T=(n=>(n.SCHEDULER="Scheduler",n.LEARNING_STEPS="LearningSteps",n.SEED="Seed",n))(T||{}),D=class{constructor(t,e,s,i){_(this,"last");_(this,"current");_(this,"review_time");_(this,"next",new Map);_(this,"algorithm");_(this,"strategies");_(this,"elapsed_days",0);this.algorithm=s,this.last=d.card(t),this.current=d.card(t),this.review_time=d.time(e),this.strategies=i,this.init()}checkGrade(t){if(!Number.isFinite(t)||t<1||t>4)throw new f(`Invalid grade "${t}",expected 1-4`)}init(){let{state:t,last_review:e}=this.current,s=0;t!==h.New&&e&&(s=it(e,this.review_time)),this.current.last_review=this.review_time,this.elapsed_days=s,this.current.elapsed_days=s,this.current.reps+=1;let i=at;if(this.strategies){let r=this.strategies.get(T.SEED);r&&(i=r)}this.algorithm.seed=i.call(this)}preview(){return{[o.Again]:this.review(o.Again),[o.Hard]:this.review(o.Hard),[o.Good]:this.review(o.Good),[o.Easy]:this.review(o.Easy),[Symbol.iterator]:this.previewIterator.bind(this)}}*previewIterator(){for(let t of tt)yield this.review(t)}review(t){let{state:e}=this.last,s;switch(this.checkGrade(t),e){case h.New:s=this.newState(t);break;case h.Learning:case h.Relearning:s=this.learningState(t);break;case h.Review:s=this.reviewState(t);break}return s}buildLog(t){let{last_review:e,due:s,elapsed_days:i}=this.last;return{rating:t,state:this.current.state,due:e||s,stability:this.current.stability,difficulty:this.current.difficulty,elapsed_days:this.elapsed_days,last_elapsed_days:i,scheduled_days:this.current.scheduled_days,learning_steps:this.current.learning_steps,review:this.review_time}}},k=class{constructor(t){_(this,"c");_(this,"s0");_(this,"s1");_(this,"s2");let e=lt();this.c=1,this.s0=e(" "),this.s1=e(" "),this.s2=e(" "),t==null&&(t=Date.now()),this.s0-=e(t),this.s0<0&&(this.s0+=1),this.s1-=e(t),this.s1<0&&(this.s1+=1),this.s2-=e(t),this.s2<0&&(this.s2+=1)}next(){let t=2091639*this.s0+this.c*23283064365386963e-26;return this.s0=this.s1,this.s1=this.s2,this.c=t|0,this.s2=t-this.c,this.s2}set state(t){this.c=t.c,this.s0=t.s0,this.s1=t.s1,this.s2=t.s2}get state(){return{c:this.c,s0:this.s0,s1:this.s1,s2:this.s2}}};function lt(){let n=4022871197;return function(e){e=String(e);for(let s=0;s<e.length;s++){n+=e.charCodeAt(s);let i=.02519603282416938*n;n=i>>>0,i-=n,i*=n,n=i>>>0,i-=n,n+=i*4294967296}return(n>>>0)*23283064365386963e-26}}function ot(n){let t=new k(n),e=()=>t.next();return e.int32=()=>t.next()*4294967296|0,e.double=()=>e()+(e()*2097152|0)*11102230246251565e-32,e.state=()=>t.state,e.importState=s=>(t.state=s,e),e}var ct="5.4.2",ht=.9,ut=36500,dt=!1,F=!0,_t=Object.freeze(["1m","10m"]),ft=Object.freeze(["10m"]),xt=`v${ct} using FSRS-6.0`,b=.001;var L=100,j=.5,gt=.1542,Y=Object.freeze([.212,1.2931,2.3065,8.2956,6.4133,.8334,3.0194,.001,1.8722,.1666,.796,1.4835,.0614,.2629,1.6483,.6014,1.8729,.5425,.0912,.0658,gt]),W=2,mt=(n,t=F)=>[[b,L],[b,L],[b,L],[b,L],[1,10],[.001,4],[.001,4],[.001,.75],[0,4.5],[0,.8],[.001,3.5],[.001,5],[.001,.25],[.001,.9],[0,4],[0,1],[1,6],[0,n],[0,n],[t?.01:0,.8],[.1,.8]],S=(n,t,e=F)=>{let s=mt(W,e).slice(0,n.length);if(Math.max(0,t)>1){let i=x(n[11]||0,s[11][0],s[11][1]),r=x(n[13]||0,s[13][0],s[13][1]),a=x(n[14]||0,s[14][0],s[14][1]),l=-(Math.log(i)+Math.log(Math.pow(2,r)-1)+a*.3)/t,c=x(w(Math.sqrt(Math.max(l,0)),8),.01,W);s[17]&&(s[17]=[s[17][0],c]),s[18]&&(s[18]=[s[18][0],c])}return s.map(([i,r],a)=>x(n[a]||0,i,r))};var O=(n,t=0,e=F)=>{if(n===void 0)return[...Y];switch(n.length){case 21:return S(Array.from(n),t,e);case 19:return console.debug("[FSRS-6]auto fill w from 19 to 21 length"),S(Array.from(n),t,e).concat([0,j]);case 17:{let s=S(Array.from(n),t,e);return s[4]=+(s[5]*2+s[4]).toFixed(8),s[5]=+(Math.log(s[5]*3+1)/3).toFixed(8),s[6]=+(s[6]+.5).toFixed(8),console.debug("[FSRS-6]auto fill w from 17 to 21 length"),s.concat([0,0,0,j])}default:return console.warn("[FSRS]Invalid parameters length, using default parameters"),[...Y]}},yt=n=>{var r,a;let t=Array.isArray(n==null?void 0:n.learning_steps)?n.learning_steps:_t,e=Array.isArray(n==null?void 0:n.relearning_steps)?n.relearning_steps:ft,s=(r=n==null?void 0:n.enable_short_term)!=null?r:F,i=O(n==null?void 0:n.w,e.length,s);return{request_retention:(n==null?void 0:n.request_retention)||ht,maximum_interval:(n==null?void 0:n.maximum_interval)||ut,w:i,enable_fuzz:(a=n==null?void 0:n.enable_fuzz)!=null?a:dt,enable_short_term:s,learning_steps:t,relearning_steps:e}};function I(n,t){let e={due:n?d.time(n):new Date,stability:0,difficulty:0,elapsed_days:0,scheduled_days:0,reps:0,lapses:0,learning_steps:0,state:h.New,last_review:void 0};return t&&typeof t=="function"?t(e):e}var Z=n=>{let t=typeof n=="number"?-n:-n[20],e=Math.exp(Math.pow(t,-1)*Math.log(.9))-1;return{decay:t,factor:w(e,8)}};function C(n,t,e){let{decay:s,factor:i}=Z(n);return w(Math.pow(1+i*t/e,s),8)}var U=class{constructor(t){_(this,"param");_(this,"intervalModifier");_(this,"_seed");_(this,"prepare_parameters",t=>{let e=yt(t);return e.w=S(Array.from(e.w),e.relearning_steps.length,e.enable_short_term),e});_(this,"forgetting_curve");this.param=new Proxy(this.prepare_parameters(t),this.params_handler_proxy()),this.intervalModifier=this.calculate_interval_modifier(this.param.request_retention),this.forgetting_curve=C.bind(this,this.param.w)}get interval_modifier(){return this.intervalModifier}set seed(t){this._seed=t}calculate_interval_modifier(t){if(t<=0||t>1)throw new f("Requested retention rate should be in the range (0,1]");let{decay:e,factor:s}=Z(this.param.w);return w((Math.pow(t,1/e)-1)/s,8)}get parameters(){return this.param}set parameters(t){this.update_parameters(t)}params_handler_proxy(){let t=this;return{set:function(e,s,i){return s==="request_retention"&&Number.isFinite(i)?t.intervalModifier=t.calculate_interval_modifier(Number(i)):s==="w"&&(i=O(i,e.relearning_steps.length,e.enable_short_term),i=S(Array.from(i),e.relearning_steps.length,e.enable_short_term),t.forgetting_curve=C.bind(this,i),t.intervalModifier=t.calculate_interval_modifier(Number(e.request_retention))),Reflect.set(e,s,i),!0}}}update_parameters(t){let e=this.prepare_parameters(t);for(let s in e){let i=s;this.param[i]=e[i]}}init_stability(t){return Math.max(this.param.w[t-1],.1)}init_difficulty(t){let e=this.param.w,s=e[4]-Math.exp((t-1)*e[5])+1;return w(s,8)}apply_fuzz(t,e){if(!this.param.enable_fuzz||t<2.5)return Math.round(t);let i=ot(this._seed)(),{min_ivl:r,max_ivl:a}=st(t,e,this.param.maximum_interval);return Math.floor(i*(a-r+1)+r)}next_interval(t,e){let s=Math.min(Math.max(1,Math.round(t*this.intervalModifier)),this.param.maximum_interval);return this.apply_fuzz(s,e)}linear_damping(t,e){return w(t*(10-e)/9,8)}next_difficulty(t,e){let s=-this.param.w[6]*(e-3),i=t+this.linear_damping(s,t);return x(this.mean_reversion(this.init_difficulty(o.Easy),i),1,10)}mean_reversion(t,e){let s=this.param.w;return w(s[7]*t+(1-s[7])*e,8)}next_recall_stability(t,e,s,i){let r=this.param.w,a=o.Hard===i?r[15]:1,l=o.Easy===i?r[16]:1;return w(x(e*(1+Math.exp(r[8])*(11-t)*Math.pow(e,-r[9])*(Math.exp((1-s)*r[10])-1)*a*l),b,36500),8)}next_forget_stability(t,e,s){let i=this.param.w;return w(x(i[11]*Math.pow(t,-i[12])*(Math.pow(e+1,i[13])-1)*Math.exp((1-s)*i[14]),b,36500),8)}next_short_term_stability(t,e){let s=this.param.w,i=Math.pow(t,-s[19])*Math.exp(s[17]*(e-3+s[18])),r=e>=o.Hard?Math.max(i,1):i;return w(x(t*r,b,36500),8)}next_state(t,e,s,i){let{difficulty:r,stability:a}=t!=null?t:{difficulty:0,stability:0};if(e<0)throw new f(`Invalid delta_t "${e}"`);if(s<0||s>4)throw new f(`Invalid grade "${s}"`);if(r===0&&a===0)return{difficulty:x(this.init_difficulty(s),1,10),stability:this.init_stability(s)};if(s===0)return{difficulty:r,stability:a};if(r<1||a<b)throw new f(`Invalid memory state { difficulty: ${r}, stability: ${a} }`);let l=this.param.w;i=typeof i=="number"?i:this.forgetting_curve(e,a);let c;if(e===0&&this.param.enable_short_term)c=this.next_short_term_stability(a,s);else if(s===1){let m=this.next_forget_stability(r,a,i),[g,v]=[0,0];this.param.enable_short_term&&(g=l[17],v=l[18]);let y=a/Math.exp(g*v);c=x(w(y,8),b,m)}else c=this.next_recall_stability(r,a,i,s);return{difficulty:this.next_difficulty(r,s),stability:c}}},R=class extends D{constructor(e,s,i,r){super(e,s,i,r);_(this,"learningStepsStrategy");let a=rt;if(this.strategies){let l=this.strategies.get(T.LEARNING_STEPS);l&&(a=l)}this.learningStepsStrategy=a}getLearningInfo(e,s){var c,u,m,g;let i=this.algorithm.parameters;e.learning_steps=e.learning_steps||0;let r=this.learningStepsStrategy(i,e.state,e.learning_steps),a=Math.max(0,(u=(c=r[s])==null?void 0:c.scheduled_minutes)!=null?u:0),l=Math.max(0,(g=(m=r[s])==null?void 0:m.next_step)!=null?g:0);return{scheduled_minutes:a,next_steps:l}}applyLearningSteps(e,s,i){let{scheduled_minutes:r,next_steps:a}=this.getLearningInfo(this.current,s);if(r>0&&r<1440)e.learning_steps=a,e.scheduled_days=0,e.state=i,e.due=p(this.review_time,Math.round(r),!1);else if(e.state=h.Review,r>=1440)e.learning_steps=a,e.due=p(this.review_time,Math.round(r),!1),e.scheduled_days=Math.floor(r/1440);else{e.learning_steps=0;let l=this.algorithm.next_interval(e.stability,this.elapsed_days);e.scheduled_days=l,e.due=p(this.review_time,l,!0)}}newState(e){let s=this.next.get(e);if(s)return s;let i=this.next_ds(this.elapsed_days,e);this.applyLearningSteps(i,e,h.Learning);let r={card:i,log:this.buildLog(e)};return this.next.set(e,r),r}learningState(e){let s=this.next.get(e);if(s)return s;let i=this.next_ds(this.elapsed_days,e);this.applyLearningSteps(i,e,this.last.state);let r={card:i,log:this.buildLog(e)};return this.next.set(e,r),r}reviewState(e){let s=this.next.get(e);if(s)return s;let i=this.elapsed_days,r=this.algorithm.forgetting_curve(i,this.current.stability),a=this.next_ds(i,o.Again,r),l=this.next_ds(i,o.Hard,r),c=this.next_ds(i,o.Good,r),u=this.next_ds(i,o.Easy,r);this.next_interval(l,c,u,i),this.next_state(l,c,u),this.applyLearningSteps(a,o.Again,h.Relearning),a.lapses+=1;let m={card:a,log:this.buildLog(o.Again)},g={card:l,log:super.buildLog(o.Hard)},v={card:c,log:super.buildLog(o.Good)},y={card:u,log:super.buildLog(o.Easy)};return this.next.set(o.Again,m),this.next.set(o.Hard,g),this.next.set(o.Good,v),this.next.set(o.Easy,y),this.next.get(e)}next_ds(e,s,i){let r=this.algorithm.next_state({difficulty:this.current.difficulty,stability:this.current.stability},e,s,i),a=d.card(this.current);return a.difficulty=r.difficulty,a.stability=r.stability,a}next_interval(e,s,i,r){let a,l;a=this.algorithm.next_interval(e.stability,r),l=this.algorithm.next_interval(s.stability,r),a=Math.min(a,l),l=Math.max(l,a+1);let c=Math.max(this.algorithm.next_interval(i.stability,r),l+1);e.scheduled_days=a,e.due=p(this.review_time,a,!0),s.scheduled_days=l,s.due=p(this.review_time,l,!0),i.scheduled_days=c,i.due=p(this.review_time,c,!0)}next_state(e,s,i){e.state=h.Review,e.learning_steps=0,s.state=h.Review,s.learning_steps=0,i.state=h.Review,i.learning_steps=0}},$=class extends D{newState(t){let e=this.next.get(t);if(e)return e;this.current.scheduled_days=0,this.current.elapsed_days=0;let s=0,i=this.next_ds(s,o.Again),r=this.next_ds(s,o.Hard),a=this.next_ds(s,o.Good),l=this.next_ds(s,o.Easy);return this.next_interval(i,r,a,l,s),this.next_state(i,r,a,l),this.update_next(i,r,a,l),this.next.get(t)}next_ds(t,e,s){let i=this.algorithm.next_state({difficulty:this.current.difficulty,stability:this.current.stability},t,e,s),r=d.card(this.current);return r.difficulty=i.difficulty,r.stability=i.stability,r}learningState(t){return this.reviewState(t)}reviewState(t){let e=this.next.get(t);if(e)return e;let s=this.elapsed_days,i=this.algorithm.forgetting_curve(s,this.current.stability),r=this.next_ds(s,o.Again,i),a=this.next_ds(s,o.Hard,i),l=this.next_ds(s,o.Good,i),c=this.next_ds(s,o.Easy,i);return this.next_interval(r,a,l,c,s),this.next_state(r,a,l,c),r.lapses+=1,this.update_next(r,a,l,c),this.next.get(t)}next_interval(t,e,s,i,r){let a,l,c,u;a=this.algorithm.next_interval(t.stability,r),l=this.algorithm.next_interval(e.stability,r),c=this.algorithm.next_interval(s.stability,r),u=this.algorithm.next_interval(i.stability,r),a=Math.min(a,l),l=Math.max(l,a+1),c=Math.max(c,l+1),u=Math.max(u,c+1),t.scheduled_days=a,t.due=p(this.review_time,a,!0),e.scheduled_days=l,e.due=p(this.review_time,l,!0),s.scheduled_days=c,s.due=p(this.review_time,c,!0),i.scheduled_days=u,i.due=p(this.review_time,u,!0)}next_state(t,e,s,i){t.state=h.Review,t.learning_steps=0,e.state=h.Review,e.learning_steps=0,s.state=h.Review,s.learning_steps=0,i.state=h.Review,i.learning_steps=0}update_next(t,e,s,i){let r={card:t,log:this.buildLog(o.Again)},a={card:e,log:super.buildLog(o.Hard)},l={card:s,log:super.buildLog(o.Good)},c={card:i,log:super.buildLog(o.Easy)};this.next.set(o.Again,r),this.next.set(o.Hard,a),this.next.set(o.Good,l),this.next.set(o.Easy,c)}},q=class{constructor(t){_(this,"fsrs");this.fsrs=t}replay(t,e,s){return this.fsrs.next(t,e,s)}handleManualRating(t,e,s,i,r,a,l){if(typeof e=="undefined")throw new f("reschedule: state is required for manual rating");let c,u;if(e===h.New)c={rating:o.Manual,state:e,due:l!=null?l:s,stability:t.stability,difficulty:t.difficulty,elapsed_days:i,last_elapsed_days:t.elapsed_days,scheduled_days:t.scheduled_days,learning_steps:t.learning_steps,review:s},u=I(s),u.last_review=s;else{if(typeof l=="undefined")throw new f("reschedule: due is required for manual rating");let m=M(l,s,"days");c={rating:o.Manual,state:t.state,due:t.last_review||t.due,stability:t.stability,difficulty:t.difficulty,elapsed_days:i,last_elapsed_days:t.elapsed_days,scheduled_days:t.scheduled_days,learning_steps:t.learning_steps,review:s},u={...t,state:e,due:l,last_review:s,stability:r||t.stability,difficulty:a||t.difficulty,elapsed_days:i,scheduled_days:m,reps:t.reps+1}}return{card:u,log:c}}reschedule(t,e){let s=[],i=I(t.due);for(let r of e){let a;if(r.review=d.time(r.review),r.rating===o.Manual){let l=0;i.state!==h.New&&i.last_review&&(l=M(r.review,i.last_review,"days")),a=this.handleManualRating(i,r.state,r.review,l,r.stability,r.difficulty,r.due?d.time(r.due):void 0)}else a=this.replay(i,r.review,r.rating);s.push(a),i=a.card}return s}calculateManualRecord(t,e,s,i){if(!s)return null;let{card:r,log:a}=s,l=d.card(t);return l.due.getTime()===r.due.getTime()?null:(l.scheduled_days=M(r.due,l.due,"days"),this.handleManualRating(l,r.state,d.time(e),a.elapsed_days,i?r.stability:void 0,i?r.difficulty:void 0,r.due))}};function E(n,t){return typeof t=="function"?t(n):n}var P=class extends U{constructor(e){super(e);_(this,"strategyHandler",new Map);_(this,"Scheduler");let{enable_short_term:s}=this.parameters;this.Scheduler=s?R:$}params_handler_proxy(){let e=this;return{set:function(s,i,r){return i==="request_retention"&&Number.isFinite(r)?e.intervalModifier=e.calculate_interval_modifier(Number(r)):i==="enable_short_term"?e.Scheduler=r===!0?R:$:i==="w"&&(r=O(r,s.relearning_steps.length,s.enable_short_term),r=S(Array.from(r),s.relearning_steps.length,s.enable_short_term),e.forgetting_curve=C.bind(this,r),e.intervalModifier=e.calculate_interval_modifier(Number(s.request_retention))),Reflect.set(s,i,r),!0}}}useStrategy(e,s){return this.strategyHandler.set(e,s),this}clearStrategy(e){return e?this.strategyHandler.delete(e):this.strategyHandler.clear(),this}getScheduler(e,s){let r=this.strategyHandler.get(T.SCHEDULER)||this.Scheduler;return new r(e,s,this,this.strategyHandler)}repeat(e,s,i){let a=this.getScheduler(e,s).preview();return E(a,i)}next(e,s,i,r){let a=this.getScheduler(e,s),l=d.rating(i);if(l===o.Manual)throw new f("Cannot review a manual rating");let c=a.review(l);return E(c,r)}get_retrievability(e,s,i=!0){let r=d.card(e);s=s?d.time(s):new Date;let a=r.state!==h.New?Math.max(M(s,r.last_review,"days"),0):0,l=r.state!==h.New?this.forgetting_curve(a,+r.stability.toFixed(8)):0;return i?`${(l*100).toFixed(2)}%`:l}rollback(e,s,i){let r=d.card(e),a=d.review_log(s);if(a.rating===o.Manual)throw new f("Cannot rollback a manual rating");let l,c,u;switch(a.state){case h.New:l=a.due,c=void 0,u=0;break;case h.Learning:case h.Relearning:case h.Review:l=a.review,c=a.due,u=r.lapses-(a.rating===o.Again&&a.state===h.Review?1:0);break}let m={...r,due:l,stability:a.stability,difficulty:a.difficulty,elapsed_days:a.last_elapsed_days,scheduled_days:a.scheduled_days,reps:Math.max(0,r.reps-1),lapses:Math.max(0,u),learning_steps:a.learning_steps,state:a.state,last_review:c};return E(m,i)}forget(e,s,i=!1,r){let a=d.card(e);s=d.time(s);let l=a.state===h.New?0:M(s,a.due,"days"),c={rating:o.Manual,state:a.state,due:a.due,stability:a.stability,difficulty:a.difficulty,elapsed_days:0,last_elapsed_days:a.elapsed_days,scheduled_days:l,learning_steps:a.learning_steps,review:s},m={card:{...a,due:s,stability:0,difficulty:0,elapsed_days:0,scheduled_days:0,reps:i?0:a.reps,lapses:i?0:a.lapses,learning_steps:0,state:h.New,last_review:a.last_review},log:c};return E(m,r)}reschedule(e,s=[],i={}){let{recordLogHandler:r,reviewsOrderBy:a,skipManual:l=!0,now:c=new Date,update_memory_state:u=!1}=i;a&&typeof a=="function"&&s.sort(a),l&&(s=s.filter(B=>B.rating!==o.Manual));let m=new q(this),g=m.reschedule(i.first_card||I(),s),v=g.length,y=d.card(e),A=m.calculateManualRecord(y,c,v?g[v-1]:void 0,u);return{collections:typeof r=="function"?g.map(r):g,reschedule_item:A?E(A,r):null}}},X=n=>new P(n||{});var wt={\uC220\uC220:o.Good,\uBC84\uBC85:o.Hard,\uB9C9\uD798:o.Again};window.StackUpFsrs={rate(n,t,e,s){var l,c;let i=new Date(e),a=X({request_retention:s,enable_short_term:!1,enable_fuzz:!1}).next(n||I(i),i,wt[t]).card;return{...a,due:a.due.getTime(),last_review:(c=(l=a.last_review)==null?void 0:l.getTime())!=null?c:null}}};})();
+(()=>{var K=Object.defineProperty;var V=(n,t,e)=>t in n?K(n,t,{enumerable:!0,configurable:!0,writable:!0,value:e}):n[t]=e;var _=(n,t,e)=>V(n,typeof t!="symbol"?t+"":t,e);var G=class n extends Error{constructor(t="FSRS Error"){var e;super(t),this.name="FSRSError",(e=Error.captureStackTrace)==null||e.call(Error,this,n)}},f=class n extends G{constructor(t){var e;super(t),this.name="FSRSValidationError",(e=Error.captureStackTrace)==null||e.call(Error,this,n)}},h=(n=>(n[n.New=0]="New",n[n.Learning=1]="Learning",n[n.Review=2]="Review",n[n.Relearning=3]="Relearning",n))(h||{}),o=(n=>(n[n.Manual=0]="Manual",n[n.Again=1]="Again",n[n.Hard=2]="Hard",n[n.Good=3]="Good",n[n.Easy=4]="Easy",n))(o||{}),d=class n{static card(t){return{...t,state:n.state(t.state),due:n.time(t.due),last_review:t.last_review?n.time(t.last_review):void 0}}static rating(t){if(typeof t=="string"){let e=t.charAt(0).toUpperCase(),s=t.slice(1).toLowerCase(),i=o[`${e}${s}`];if(i===void 0)throw new f(`Invalid rating:[${t}]`);return i}else if(typeof t=="number")return t;throw new f(`Invalid rating:[${t}]`)}static state(t){if(typeof t=="string"){let e=t.charAt(0).toUpperCase(),s=t.slice(1).toLowerCase(),i=h[`${e}${s}`];if(i===void 0)throw new f(`Invalid state:[${t}]`);return i}else if(typeof t=="number")return t;throw new f(`Invalid state:[${t}]`)}static time(t){if(t instanceof Date)return t;let e=new Date(t);if(typeof t=="object"&&t!==null&&!Number.isNaN(Date.parse(t)||+e))return e;if(typeof t=="string"){let s=Date.parse(t);if(Number.isNaN(s))throw new f(`Invalid date:[${t}]`);return new Date(s)}else if(typeof t=="number")return new Date(t);throw new f(`Invalid date:[${t}]`)}static review_log(t){return{...t,due:n.time(t.due),rating:n.rating(t.rating),state:n.state(t.state),review:n.time(t.review)}}};/* istanbul ignore next -- @preserve */Date.prototype.scheduler=function(n,t){return p(this,n,t)};/* istanbul ignore next -- @preserve */Date.prototype.diff=function(n,t){return M(this,n,t)};/* istanbul ignore next -- @preserve */Date.prototype.format=function(){return J(this)};/* istanbul ignore next -- @preserve */Date.prototype.dueFormat=function(n,t,e){return Q(this,n,t,e)};function p(n,t,e){return new Date(e?d.time(n).getTime()+t*24*60*60*1e3:d.time(n).getTime()+t*60*1e3)}function M(n,t,e){if(!n||!t)throw new f("Invalid date");let s=d.time(n).getTime()-d.time(t).getTime(),i=0;switch(e){case"days":i=Math.floor(s/(1440*60*1e3));break;case"minutes":i=Math.floor(s/(60*1e3));break}return i}function J(n){let t=d.time(n),e=t.getFullYear(),s=t.getMonth()+1,i=t.getDate(),r=t.getHours(),a=t.getMinutes(),l=t.getSeconds();return`${e}-${N(s)}-${N(i)} ${N(r)}:${N(a)}:${N(l)}`}function N(n){return n<10?`0${n}`:`${n}`}var H=[60,60,24,31,12],z=["second","min","hour","day","month","year"];function Q(n,t,e,s=z){n=d.time(n),t=d.time(t),s.length!==z.length&&(s=z);let i=n.getTime()-t.getTime(),r=0;for(i/=1e3,r=0;r<H.length&&!(i<H[r]);r++)i/=H[r];return`${Math.floor(i)}${e?s[r]:""}`}/* istanbul ignore next -- @preserve *//* istanbul ignore next -- @preserve *//* istanbul ignore next -- @preserve */var tt=Object.freeze([o.Again,o.Hard,o.Good,o.Easy]),et=[{start:2.5,end:7,factor:.15},{start:7,end:20,factor:.1},{start:20,end:1/0,factor:.05}];function st(n,t,e){let s=1;for(let a of et)s+=a.factor*Math.max(Math.min(n,a.end)-a.start,0);n=Math.min(n,e);let i=Math.max(2,Math.round(n-s)),r=Math.min(Math.round(n+s),e);return n>t&&(i=Math.max(i,t+1)),i=Math.min(i,r),{min_ivl:i,max_ivl:r}}function x(n,t,e){return Math.min(Math.max(n,t),e)}function w(n,t){let e=10**t;return Math.round(n*e)/e}function it(n,t){let e=Date.UTC(n.getUTCFullYear(),n.getUTCMonth(),n.getUTCDate()),s=Date.UTC(t.getUTCFullYear(),t.getUTCMonth(),t.getUTCDate());return Math.floor((s-e)/864e5)}var nt=n=>{let t=n.slice(-1),e=parseInt(n.slice(0,-1),10);if(Number.isNaN(e)||!Number.isFinite(e)||e<0)throw new f(`Invalid step value: ${n}`);switch(t){case"m":return e;case"h":return e*60;case"d":return e*1440;default:throw new f(`Invalid step unit: ${n}, expected m/h/d`)}},rt=(n,t,e)=>{let s=t===h.Relearning||t===h.Review?n.relearning_steps:n.learning_steps,i=s.length;if(i===0||e>=i)return{};let r=s[0],a=nt,l=()=>a(r),c=()=>{if(i===1)return Math.round(a(r)*1.5);let y=s[1];return Math.round((a(r)+a(y))/2)},u=y=>y<0||y>=i?null:s[y],m=y=>a(y),g={},v=u(Math.max(0,e));if(t===h.Review)return g[o.Again]={scheduled_minutes:a(v),next_step:0},g;{g[o.Again]={scheduled_minutes:l(),next_step:0},g[o.Hard]={scheduled_minutes:c(),next_step:e};let y=u(e+1);if(y){let A=m(y);A&&(g[o.Good]={scheduled_minutes:Math.round(A),next_step:e+1})}}return g};function at(){let n=this.review_time.getTime(),t=this.current.reps,e=this.current.difficulty*this.current.stability;return`${n}_${t}_${e}`}var T=(n=>(n.SCHEDULER="Scheduler",n.LEARNING_STEPS="LearningSteps",n.SEED="Seed",n))(T||{}),D=class{constructor(t,e,s,i){_(this,"last");_(this,"current");_(this,"review_time");_(this,"next",new Map);_(this,"algorithm");_(this,"strategies");_(this,"elapsed_days",0);this.algorithm=s,this.last=d.card(t),this.current=d.card(t),this.review_time=d.time(e),this.strategies=i,this.init()}checkGrade(t){if(!Number.isFinite(t)||t<1||t>4)throw new f(`Invalid grade "${t}",expected 1-4`)}init(){let{state:t,last_review:e}=this.current,s=0;t!==h.New&&e&&(s=it(e,this.review_time)),this.current.last_review=this.review_time,this.elapsed_days=s,this.current.elapsed_days=s,this.current.reps+=1;let i=at;if(this.strategies){let r=this.strategies.get(T.SEED);r&&(i=r)}this.algorithm.seed=i.call(this)}preview(){return{[o.Again]:this.review(o.Again),[o.Hard]:this.review(o.Hard),[o.Good]:this.review(o.Good),[o.Easy]:this.review(o.Easy),[Symbol.iterator]:this.previewIterator.bind(this)}}*previewIterator(){for(let t of tt)yield this.review(t)}review(t){let{state:e}=this.last,s;switch(this.checkGrade(t),e){case h.New:s=this.newState(t);break;case h.Learning:case h.Relearning:s=this.learningState(t);break;case h.Review:s=this.reviewState(t);break}return s}buildLog(t){let{last_review:e,due:s,elapsed_days:i}=this.last;return{rating:t,state:this.current.state,due:e||s,stability:this.current.stability,difficulty:this.current.difficulty,elapsed_days:this.elapsed_days,last_elapsed_days:i,scheduled_days:this.current.scheduled_days,learning_steps:this.current.learning_steps,review:this.review_time}}},k=class{constructor(t){_(this,"c");_(this,"s0");_(this,"s1");_(this,"s2");let e=lt();this.c=1,this.s0=e(" "),this.s1=e(" "),this.s2=e(" "),t==null&&(t=Date.now()),this.s0-=e(t),this.s0<0&&(this.s0+=1),this.s1-=e(t),this.s1<0&&(this.s1+=1),this.s2-=e(t),this.s2<0&&(this.s2+=1)}next(){let t=2091639*this.s0+this.c*23283064365386963e-26;return this.s0=this.s1,this.s1=this.s2,this.c=t|0,this.s2=t-this.c,this.s2}set state(t){this.c=t.c,this.s0=t.s0,this.s1=t.s1,this.s2=t.s2}get state(){return{c:this.c,s0:this.s0,s1:this.s1,s2:this.s2}}};function lt(){let n=4022871197;return function(e){e=String(e);for(let s=0;s<e.length;s++){n+=e.charCodeAt(s);let i=.02519603282416938*n;n=i>>>0,i-=n,i*=n,n=i>>>0,i-=n,n+=i*4294967296}return(n>>>0)*23283064365386963e-26}}function ot(n){let t=new k(n),e=()=>t.next();return e.int32=()=>t.next()*4294967296|0,e.double=()=>e()+(e()*2097152|0)*11102230246251565e-32,e.state=()=>t.state,e.importState=s=>(t.state=s,e),e}var ct="5.4.2",ht=.9,ut=36500,dt=!1,F=!0,_t=Object.freeze(["1m","10m"]),ft=Object.freeze(["10m"]),xt=`v${ct} using FSRS-6.0`,b=.001;var L=100,j=.5,gt=.1542,Y=Object.freeze([.212,1.2931,2.3065,8.2956,6.4133,.8334,3.0194,.001,1.8722,.1666,.796,1.4835,.0614,.2629,1.6483,.6014,1.8729,.5425,.0912,.0658,gt]),W=2,mt=(n,t=F)=>[[b,L],[b,L],[b,L],[b,L],[1,10],[.001,4],[.001,4],[.001,.75],[0,4.5],[0,.8],[.001,3.5],[.001,5],[.001,.25],[.001,.9],[0,4],[0,1],[1,6],[0,n],[0,n],[t?.01:0,.8],[.1,.8]],S=(n,t,e=F)=>{let s=mt(W,e).slice(0,n.length);if(Math.max(0,t)>1){let i=x(n[11]||0,s[11][0],s[11][1]),r=x(n[13]||0,s[13][0],s[13][1]),a=x(n[14]||0,s[14][0],s[14][1]),l=-(Math.log(i)+Math.log(Math.pow(2,r)-1)+a*.3)/t,c=x(w(Math.sqrt(Math.max(l,0)),8),.01,W);s[17]&&(s[17]=[s[17][0],c]),s[18]&&(s[18]=[s[18][0],c])}return s.map(([i,r],a)=>x(n[a]||0,i,r))};var O=(n,t=0,e=F)=>{if(n===void 0)return[...Y];switch(n.length){case 21:return S(Array.from(n),t,e);case 19:return console.debug("[FSRS-6]auto fill w from 19 to 21 length"),S(Array.from(n),t,e).concat([0,j]);case 17:{let s=S(Array.from(n),t,e);return s[4]=+(s[5]*2+s[4]).toFixed(8),s[5]=+(Math.log(s[5]*3+1)/3).toFixed(8),s[6]=+(s[6]+.5).toFixed(8),console.debug("[FSRS-6]auto fill w from 17 to 21 length"),s.concat([0,0,0,j])}default:return console.warn("[FSRS]Invalid parameters length, using default parameters"),[...Y]}},yt=n=>{var r,a;let t=Array.isArray(n==null?void 0:n.learning_steps)?n.learning_steps:_t,e=Array.isArray(n==null?void 0:n.relearning_steps)?n.relearning_steps:ft,s=(r=n==null?void 0:n.enable_short_term)!=null?r:F,i=O(n==null?void 0:n.w,e.length,s);return{request_retention:(n==null?void 0:n.request_retention)||ht,maximum_interval:(n==null?void 0:n.maximum_interval)||ut,w:i,enable_fuzz:(a=n==null?void 0:n.enable_fuzz)!=null?a:dt,enable_short_term:s,learning_steps:t,relearning_steps:e}};function I(n,t){let e={due:n?d.time(n):new Date,stability:0,difficulty:0,elapsed_days:0,scheduled_days:0,reps:0,lapses:0,learning_steps:0,state:h.New,last_review:void 0};return t&&typeof t=="function"?t(e):e}var Z=n=>{let t=typeof n=="number"?-n:-n[20],e=Math.exp(Math.pow(t,-1)*Math.log(.9))-1;return{decay:t,factor:w(e,8)}};function C(n,t,e){let{decay:s,factor:i}=Z(n);return w(Math.pow(1+i*t/e,s),8)}var U=class{constructor(t){_(this,"param");_(this,"intervalModifier");_(this,"_seed");_(this,"prepare_parameters",t=>{let e=yt(t);return e.w=S(Array.from(e.w),e.relearning_steps.length,e.enable_short_term),e});_(this,"forgetting_curve");this.param=new Proxy(this.prepare_parameters(t),this.params_handler_proxy()),this.intervalModifier=this.calculate_interval_modifier(this.param.request_retention),this.forgetting_curve=C.bind(this,this.param.w)}get interval_modifier(){return this.intervalModifier}set seed(t){this._seed=t}calculate_interval_modifier(t){if(t<=0||t>1)throw new f("Requested retention rate should be in the range (0,1]");let{decay:e,factor:s}=Z(this.param.w);return w((Math.pow(t,1/e)-1)/s,8)}get parameters(){return this.param}set parameters(t){this.update_parameters(t)}params_handler_proxy(){let t=this;return{set:function(e,s,i){return s==="request_retention"&&Number.isFinite(i)?t.intervalModifier=t.calculate_interval_modifier(Number(i)):s==="w"&&(i=O(i,e.relearning_steps.length,e.enable_short_term),i=S(Array.from(i),e.relearning_steps.length,e.enable_short_term),t.forgetting_curve=C.bind(this,i),t.intervalModifier=t.calculate_interval_modifier(Number(e.request_retention))),Reflect.set(e,s,i),!0}}}update_parameters(t){let e=this.prepare_parameters(t);for(let s in e){let i=s;this.param[i]=e[i]}}init_stability(t){return Math.max(this.param.w[t-1],.1)}init_difficulty(t){let e=this.param.w,s=e[4]-Math.exp((t-1)*e[5])+1;return w(s,8)}apply_fuzz(t,e){if(!this.param.enable_fuzz||t<2.5)return Math.round(t);let i=ot(this._seed)(),{min_ivl:r,max_ivl:a}=st(t,e,this.param.maximum_interval);return Math.floor(i*(a-r+1)+r)}next_interval(t,e){let s=Math.min(Math.max(1,Math.round(t*this.intervalModifier)),this.param.maximum_interval);return this.apply_fuzz(s,e)}linear_damping(t,e){return w(t*(10-e)/9,8)}next_difficulty(t,e){let s=-this.param.w[6]*(e-3),i=t+this.linear_damping(s,t);return x(this.mean_reversion(this.init_difficulty(o.Easy),i),1,10)}mean_reversion(t,e){let s=this.param.w;return w(s[7]*t+(1-s[7])*e,8)}next_recall_stability(t,e,s,i){let r=this.param.w,a=o.Hard===i?r[15]:1,l=o.Easy===i?r[16]:1;return w(x(e*(1+Math.exp(r[8])*(11-t)*Math.pow(e,-r[9])*(Math.exp((1-s)*r[10])-1)*a*l),b,36500),8)}next_forget_stability(t,e,s){let i=this.param.w;return w(x(i[11]*Math.pow(t,-i[12])*(Math.pow(e+1,i[13])-1)*Math.exp((1-s)*i[14]),b,36500),8)}next_short_term_stability(t,e){let s=this.param.w,i=Math.pow(t,-s[19])*Math.exp(s[17]*(e-3+s[18])),r=e>=o.Hard?Math.max(i,1):i;return w(x(t*r,b,36500),8)}next_state(t,e,s,i){let{difficulty:r,stability:a}=t!=null?t:{difficulty:0,stability:0};if(e<0)throw new f(`Invalid delta_t "${e}"`);if(s<0||s>4)throw new f(`Invalid grade "${s}"`);if(r===0&&a===0)return{difficulty:x(this.init_difficulty(s),1,10),stability:this.init_stability(s)};if(s===0)return{difficulty:r,stability:a};if(r<1||a<b)throw new f(`Invalid memory state { difficulty: ${r}, stability: ${a} }`);let l=this.param.w;i=typeof i=="number"?i:this.forgetting_curve(e,a);let c;if(e===0&&this.param.enable_short_term)c=this.next_short_term_stability(a,s);else if(s===1){let m=this.next_forget_stability(r,a,i),[g,v]=[0,0];this.param.enable_short_term&&(g=l[17],v=l[18]);let y=a/Math.exp(g*v);c=x(w(y,8),b,m)}else c=this.next_recall_stability(r,a,i,s);return{difficulty:this.next_difficulty(r,s),stability:c}}},R=class extends D{constructor(e,s,i,r){super(e,s,i,r);_(this,"learningStepsStrategy");let a=rt;if(this.strategies){let l=this.strategies.get(T.LEARNING_STEPS);l&&(a=l)}this.learningStepsStrategy=a}getLearningInfo(e,s){var c,u,m,g;let i=this.algorithm.parameters;e.learning_steps=e.learning_steps||0;let r=this.learningStepsStrategy(i,e.state,e.learning_steps),a=Math.max(0,(u=(c=r[s])==null?void 0:c.scheduled_minutes)!=null?u:0),l=Math.max(0,(g=(m=r[s])==null?void 0:m.next_step)!=null?g:0);return{scheduled_minutes:a,next_steps:l}}applyLearningSteps(e,s,i){let{scheduled_minutes:r,next_steps:a}=this.getLearningInfo(this.current,s);if(r>0&&r<1440)e.learning_steps=a,e.scheduled_days=0,e.state=i,e.due=p(this.review_time,Math.round(r),!1);else if(e.state=h.Review,r>=1440)e.learning_steps=a,e.due=p(this.review_time,Math.round(r),!1),e.scheduled_days=Math.floor(r/1440);else{e.learning_steps=0;let l=this.algorithm.next_interval(e.stability,this.elapsed_days);e.scheduled_days=l,e.due=p(this.review_time,l,!0)}}newState(e){let s=this.next.get(e);if(s)return s;let i=this.next_ds(this.elapsed_days,e);this.applyLearningSteps(i,e,h.Learning);let r={card:i,log:this.buildLog(e)};return this.next.set(e,r),r}learningState(e){let s=this.next.get(e);if(s)return s;let i=this.next_ds(this.elapsed_days,e);this.applyLearningSteps(i,e,this.last.state);let r={card:i,log:this.buildLog(e)};return this.next.set(e,r),r}reviewState(e){let s=this.next.get(e);if(s)return s;let i=this.elapsed_days,r=this.algorithm.forgetting_curve(i,this.current.stability),a=this.next_ds(i,o.Again,r),l=this.next_ds(i,o.Hard,r),c=this.next_ds(i,o.Good,r),u=this.next_ds(i,o.Easy,r);this.next_interval(l,c,u,i),this.next_state(l,c,u),this.applyLearningSteps(a,o.Again,h.Relearning),a.lapses+=1;let m={card:a,log:this.buildLog(o.Again)},g={card:l,log:super.buildLog(o.Hard)},v={card:c,log:super.buildLog(o.Good)},y={card:u,log:super.buildLog(o.Easy)};return this.next.set(o.Again,m),this.next.set(o.Hard,g),this.next.set(o.Good,v),this.next.set(o.Easy,y),this.next.get(e)}next_ds(e,s,i){let r=this.algorithm.next_state({difficulty:this.current.difficulty,stability:this.current.stability},e,s,i),a=d.card(this.current);return a.difficulty=r.difficulty,a.stability=r.stability,a}next_interval(e,s,i,r){let a,l;a=this.algorithm.next_interval(e.stability,r),l=this.algorithm.next_interval(s.stability,r),a=Math.min(a,l),l=Math.max(l,a+1);let c=Math.max(this.algorithm.next_interval(i.stability,r),l+1);e.scheduled_days=a,e.due=p(this.review_time,a,!0),s.scheduled_days=l,s.due=p(this.review_time,l,!0),i.scheduled_days=c,i.due=p(this.review_time,c,!0)}next_state(e,s,i){e.state=h.Review,e.learning_steps=0,s.state=h.Review,s.learning_steps=0,i.state=h.Review,i.learning_steps=0}},$=class extends D{newState(t){let e=this.next.get(t);if(e)return e;this.current.scheduled_days=0,this.current.elapsed_days=0;let s=0,i=this.next_ds(s,o.Again),r=this.next_ds(s,o.Hard),a=this.next_ds(s,o.Good),l=this.next_ds(s,o.Easy);return this.next_interval(i,r,a,l,s),this.next_state(i,r,a,l),this.update_next(i,r,a,l),this.next.get(t)}next_ds(t,e,s){let i=this.algorithm.next_state({difficulty:this.current.difficulty,stability:this.current.stability},t,e,s),r=d.card(this.current);return r.difficulty=i.difficulty,r.stability=i.stability,r}learningState(t){return this.reviewState(t)}reviewState(t){let e=this.next.get(t);if(e)return e;let s=this.elapsed_days,i=this.algorithm.forgetting_curve(s,this.current.stability),r=this.next_ds(s,o.Again,i),a=this.next_ds(s,o.Hard,i),l=this.next_ds(s,o.Good,i),c=this.next_ds(s,o.Easy,i);return this.next_interval(r,a,l,c,s),this.next_state(r,a,l,c),r.lapses+=1,this.update_next(r,a,l,c),this.next.get(t)}next_interval(t,e,s,i,r){let a,l,c,u;a=this.algorithm.next_interval(t.stability,r),l=this.algorithm.next_interval(e.stability,r),c=this.algorithm.next_interval(s.stability,r),u=this.algorithm.next_interval(i.stability,r),a=Math.min(a,l),l=Math.max(l,a+1),c=Math.max(c,l+1),u=Math.max(u,c+1),t.scheduled_days=a,t.due=p(this.review_time,a,!0),e.scheduled_days=l,e.due=p(this.review_time,l,!0),s.scheduled_days=c,s.due=p(this.review_time,c,!0),i.scheduled_days=u,i.due=p(this.review_time,u,!0)}next_state(t,e,s,i){t.state=h.Review,t.learning_steps=0,e.state=h.Review,e.learning_steps=0,s.state=h.Review,s.learning_steps=0,i.state=h.Review,i.learning_steps=0}update_next(t,e,s,i){let r={card:t,log:this.buildLog(o.Again)},a={card:e,log:super.buildLog(o.Hard)},l={card:s,log:super.buildLog(o.Good)},c={card:i,log:super.buildLog(o.Easy)};this.next.set(o.Again,r),this.next.set(o.Hard,a),this.next.set(o.Good,l),this.next.set(o.Easy,c)}},q=class{constructor(t){_(this,"fsrs");this.fsrs=t}replay(t,e,s){return this.fsrs.next(t,e,s)}handleManualRating(t,e,s,i,r,a,l){if(typeof e=="undefined")throw new f("reschedule: state is required for manual rating");let c,u;if(e===h.New)c={rating:o.Manual,state:e,due:l!=null?l:s,stability:t.stability,difficulty:t.difficulty,elapsed_days:i,last_elapsed_days:t.elapsed_days,scheduled_days:t.scheduled_days,learning_steps:t.learning_steps,review:s},u=I(s),u.last_review=s;else{if(typeof l=="undefined")throw new f("reschedule: due is required for manual rating");let m=M(l,s,"days");c={rating:o.Manual,state:t.state,due:t.last_review||t.due,stability:t.stability,difficulty:t.difficulty,elapsed_days:i,last_elapsed_days:t.elapsed_days,scheduled_days:t.scheduled_days,learning_steps:t.learning_steps,review:s},u={...t,state:e,due:l,last_review:s,stability:r||t.stability,difficulty:a||t.difficulty,elapsed_days:i,scheduled_days:m,reps:t.reps+1}}return{card:u,log:c}}reschedule(t,e){let s=[],i=I(t.due);for(let r of e){let a;if(r.review=d.time(r.review),r.rating===o.Manual){let l=0;i.state!==h.New&&i.last_review&&(l=M(r.review,i.last_review,"days")),a=this.handleManualRating(i,r.state,r.review,l,r.stability,r.difficulty,r.due?d.time(r.due):void 0)}else a=this.replay(i,r.review,r.rating);s.push(a),i=a.card}return s}calculateManualRecord(t,e,s,i){if(!s)return null;let{card:r,log:a}=s,l=d.card(t);return l.due.getTime()===r.due.getTime()?null:(l.scheduled_days=M(r.due,l.due,"days"),this.handleManualRating(l,r.state,d.time(e),a.elapsed_days,i?r.stability:void 0,i?r.difficulty:void 0,r.due))}};function E(n,t){return typeof t=="function"?t(n):n}var P=class extends U{constructor(e){super(e);_(this,"strategyHandler",new Map);_(this,"Scheduler");let{enable_short_term:s}=this.parameters;this.Scheduler=s?R:$}params_handler_proxy(){let e=this;return{set:function(s,i,r){return i==="request_retention"&&Number.isFinite(r)?e.intervalModifier=e.calculate_interval_modifier(Number(r)):i==="enable_short_term"?e.Scheduler=r===!0?R:$:i==="w"&&(r=O(r,s.relearning_steps.length,s.enable_short_term),r=S(Array.from(r),s.relearning_steps.length,s.enable_short_term),e.forgetting_curve=C.bind(this,r),e.intervalModifier=e.calculate_interval_modifier(Number(s.request_retention))),Reflect.set(s,i,r),!0}}}useStrategy(e,s){return this.strategyHandler.set(e,s),this}clearStrategy(e){return e?this.strategyHandler.delete(e):this.strategyHandler.clear(),this}getScheduler(e,s){let r=this.strategyHandler.get(T.SCHEDULER)||this.Scheduler;return new r(e,s,this,this.strategyHandler)}repeat(e,s,i){let a=this.getScheduler(e,s).preview();return E(a,i)}next(e,s,i,r){let a=this.getScheduler(e,s),l=d.rating(i);if(l===o.Manual)throw new f("Cannot review a manual rating");let c=a.review(l);return E(c,r)}get_retrievability(e,s,i=!0){let r=d.card(e);s=s?d.time(s):new Date;let a=r.state!==h.New?Math.max(M(s,r.last_review,"days"),0):0,l=r.state!==h.New?this.forgetting_curve(a,+r.stability.toFixed(8)):0;return i?`${(l*100).toFixed(2)}%`:l}rollback(e,s,i){let r=d.card(e),a=d.review_log(s);if(a.rating===o.Manual)throw new f("Cannot rollback a manual rating");let l,c,u;switch(a.state){case h.New:l=a.due,c=void 0,u=0;break;case h.Learning:case h.Relearning:case h.Review:l=a.review,c=a.due,u=r.lapses-(a.rating===o.Again&&a.state===h.Review?1:0);break}let m={...r,due:l,stability:a.stability,difficulty:a.difficulty,elapsed_days:a.last_elapsed_days,scheduled_days:a.scheduled_days,reps:Math.max(0,r.reps-1),lapses:Math.max(0,u),learning_steps:a.learning_steps,state:a.state,last_review:c};return E(m,i)}forget(e,s,i=!1,r){let a=d.card(e);s=d.time(s);let l=a.state===h.New?0:M(s,a.due,"days"),c={rating:o.Manual,state:a.state,due:a.due,stability:a.stability,difficulty:a.difficulty,elapsed_days:0,last_elapsed_days:a.elapsed_days,scheduled_days:l,learning_steps:a.learning_steps,review:s},m={card:{...a,due:s,stability:0,difficulty:0,elapsed_days:0,scheduled_days:0,reps:i?0:a.reps,lapses:i?0:a.lapses,learning_steps:0,state:h.New,last_review:a.last_review},log:c};return E(m,r)}reschedule(e,s=[],i={}){let{recordLogHandler:r,reviewsOrderBy:a,skipManual:l=!0,now:c=new Date,update_memory_state:u=!1}=i;a&&typeof a=="function"&&s.sort(a),l&&(s=s.filter(B=>B.rating!==o.Manual));let m=new q(this),g=m.reschedule(i.first_card||I(),s),v=g.length,y=d.card(e),A=m.calculateManualRecord(y,c,v?g[v-1]:void 0,u);return{collections:typeof r=="function"?g.map(r):g,reschedule_item:A?E(A,r):null}}},X=n=>new P(n||{});var wt={\uC220\uC220:o.Good,\uBC84\uBC85:o.Hard,\uB9C9\uD798:o.Again};window.StackUpFsrs={interval(stability,retention){return X({request_retention:retention,enable_short_term:!1,enable_fuzz:!1}).next_interval(stability,0)},rate(n,t,e,s){var l,c;let i=new Date(e),a=X({request_retention:s,enable_short_term:!1,enable_fuzz:!1}).next(n||I(i),i,wt[t]).card;return{...a,due:a.due.getTime(),last_review:(c=(l=a.last_review)==null?void 0:l.getTime())!=null?c:null}}};})();
 
 ;
 /* test-mode.js */
@@ -74,6 +74,7 @@ async function clearTestProgress() {
     if (!testMode || !currentUserUid || activeCapture) return;
     if (!confirm('이 브라우저에 저장된 테스트 미션·복습·회독·줍줍 기록을 초기화할까요?')) return;
     localStorage.removeItem(testStorageKey('progress'));
+    localStorage.removeItem(testStorageKey('admin-members'));
     for (const url of sessionRecordCache.values()) URL.revokeObjectURL(url);
     sessionRecordCache.clear();
     clearMissionState();
@@ -151,18 +152,18 @@ async function editLocalMissionRecordings(edit) {
     });
 }
 
-function keepMissionRecording(date, file) {
+function keepMissionRecording(date, file, expiresAt = missionDeadline(date)) {
     const old = missionRecordings.get(date);
     if (old) URL.revokeObjectURL(old.url);
-    missionRecordings.set(date, { file, url: URL.createObjectURL(file) });
+    missionRecordings.set(date, { file, expiresAt, url: URL.createObjectURL(file) });
 }
 
-async function storeMissionRecording(date, file) {
-    if (!currentUserUid || simulatedNow() >= missionDeadline(date)) return false;
+async function storeMissionRecording(date, file, expiresAt = missionDeadline(date)) {
+    if (!currentUserUid || simulatedNow() >= expiresAt) return false;
     const scope = recordingScope(currentUserUid);
-    keepMissionRecording(date, file);
+    keepMissionRecording(date, file, expiresAt);
     try {
-        await editLocalMissionRecordings(store => store.put({ scope, date, file }));
+        await editLocalMissionRecordings(store => store.put({ scope, date, file, expiresAt }));
         return true;
     } catch {
         return false;
@@ -177,9 +178,9 @@ async function readLocalMissionRecordings(uid, removeAll = false, restore = fals
             request.onsuccess = () => {
                 const cursor = request.result;
                 if (!cursor) return;
-                const { date, file } = cursor.value;
-                if (removeAll || simulatedNow() >= missionDeadline(date)) cursor.delete();
-                else if (restore && uid === currentUserUid && !missionRecordings.has(date)) keepMissionRecording(date, file);
+                const { date, file, expiresAt = missionDeadline(cursor.value.date) } = cursor.value;
+                if (removeAll || simulatedNow() >= expiresAt) cursor.delete();
+                else if (restore && uid === currentUserUid && !missionRecordings.has(date)) keepMissionRecording(date, file, expiresAt);
                 cursor.continue();
             };
         });
@@ -200,7 +201,7 @@ function releaseMissionRecordings() {
 function expireMissionRecordings() {
     let expired = false;
     for (const [date, clip] of missionRecordings) {
-        if (simulatedNow() < missionDeadline(date)) continue;
+        if (simulatedNow() < clip.expiresAt) continue;
         URL.revokeObjectURL(clip.url);
         missionRecordings.delete(date);
         expired = true;
@@ -230,6 +231,7 @@ const DAY_MS = 86400000;
 const KST_OFFSET = 9 * 3600000;
 const MISSION_GRACE_MS = 2 * 3600000;
 const FIRST_MISSION = '2026-12-07';
+const FIRST_REVIEW_MISSION = '2026-12-08';
 const LAST_MISSION = '2027-02-26';
 const isoDay = value => new Date(value).toISOString().slice(0, 10);
 const kstDay = (value = simulatedNow()) => isoDay(Number(value) + KST_OFFSET);
@@ -246,14 +248,17 @@ for (let time = utcDay(FIRST_MISSION); time <= utcDay(LAST_MISSION); time += DAY
     SCHEDULE.set(date, { date, chapter, part, label, number: index + 1 });
 }
 
-const REVIEW_RETENTIONS = [85, 90, 95];
+const REVIEW_RETENTIONS = [80, 85, 90, 95];
 const DEFAULT_REVIEW_SETTINGS = { limit: 30, retention: 90 };
 const REVIEW_STATUS_WEIGHTS = { '술술': 0.1, '버벅': 0.5, '막힘': 0.4 };
 let missionState = {};
 let legacyRounds = new Set();
 let calendarMonth = '';
 let calendarDeadlineDate = '';
+let makeupMissionDate = '';
 let displayedMissionGraceDay = '';
+let renderedHomeDate = '';
+let renderedCalendarDay = '';
 let studySession = null;
 let pendingRecordingMission = null;
 let pendingTrackerReturn = false;
@@ -296,6 +301,7 @@ function clearMissionState() {
     missionState = {};
     legacyRounds.clear();
     calendarMonth = '';
+    makeupMissionDate = '';
     studySession = null;
     pendingRecordingMission = null;
     pendingTrackerReturn = false;
@@ -337,13 +343,46 @@ function missionCompletionTimes(date, day) {
     return date === FIRST_MISSION ? [day?.recordedAt] : [day?.recordedAt, day?.review?.completedAt];
 }
 
-function missionCertification(date, now) {
+function missionCertification(date, now, state = missionState) {
     if (!SCHEDULE.has(date)) return '';
-    const day = missionState.days?.[date];
+    const times = missionCompletionTimes(date, state.days?.[date]).map(time => Date.parse(time));
     const deadline = missionDeadline(date);
-    const completedOnTime = missionCompletionTimes(date, day).every(time => Date.parse(time) <= deadline);
-    if (completedOnTime) return 'complete';
+    if (times.every(Number.isFinite)) return times.every(time => time <= deadline) ? 'complete' : 'makeup';
     return now >= deadline ? 'missed' : '';
+}
+
+function learningRecordSummary(state, saved, memos, now) {
+    let penalties = 0;
+    let completed = 0;
+    for (const date of SCHEDULE.keys()) {
+        const times = missionCompletionTimes(date, state.days?.[date]);
+        if (times.every(time => Date.parse(time) <= now)) completed++;
+        if (missionDeadline(date) <= now && missionCertification(date, now, state) !== 'complete') penalties++;
+    }
+    const variants = saved.filter(isVariantJub).length;
+    return {
+        penalties, completed, totalMissions: SCHEDULE.size,
+        jubs: saved.length - variants, variants, memos: Object.values(memos).filter(Boolean).length
+    };
+}
+
+function canRunMission(date, makeup = false, now = simulatedNow()) {
+    return SCHEDULE.has(date) && (makeup ? now >= missionDeadline(date) : now < missionDeadline(date));
+}
+
+function selectCalendarMission(date) {
+    if (!progressReady || !SCHEDULE.has(date) || date > kstDay()) return;
+    makeupMissionDate = canRunMission(date, true) ? date : '';
+    if (!makeupMissionDate) shownMissionDay = date;
+    missionCalendar.close();
+    renderStackUpHome();
+    document.getElementById('today-heading').focus();
+}
+
+function returnToCurrentMission() {
+    makeupMissionDate = '';
+    shownMissionDay = kstDay();
+    renderStackUpHome();
 }
 
 const missionCalendar = document.getElementById('mission-calendar');
@@ -357,6 +396,9 @@ function openMissionCalendar() {
 missionCalendar.querySelector('.mission-calendar-close').onclick = () => missionCalendar.close();
 missionCalendar.addEventListener('click', event => {
     if (event.target === missionCalendar) missionCalendar.close();
+});
+missionCalendar.addEventListener('close', () => {
+    if (entryScreen.style.display === 'flex') renderStackUpHome();
 });
 
 function showMissionResult(message) {
@@ -378,32 +420,52 @@ function previousGraceMission(now = simulatedNow()) {
     return day === kstDay(now) ? null : SCHEDULE.get(day);
 }
 
+function displayedHomeMission(today = kstDay()) {
+    if (makeupMissionDate && canRunMission(makeupMissionDate, true)) {
+        return { ...missionForDay(makeupMissionDate), makeup: true };
+    }
+    const previous = previousGraceMission();
+    if (previous?.date === shownMissionDay) return previous;
+    return missionForDay(today) || (shownMissionDay !== today ? previous : undefined);
+}
+
+let promptedMissionDate = '';
+let missionPromptOwner = '';
+
+function offerPreviousMission(today, previous) {
+    if (makeupMissionDate || !previous || utcDay(today) - KST_OFFSET + 60000 > simulatedNow() ||
+        missionCompletionTimes(previous.date, missionState.days?.[previous.date]).every(Boolean)) return;
+    const owner = currentUserUid;
+    const route = `${testMode ? 'test' : 'live'}:${today}`;
+    setTimeout(() => {
+        if (makeupMissionDate || !owner || owner !== currentUserUid || !progressReady || kstDay() !== today ||
+            previousGraceMission()?.date !== previous.date ||
+            missionCompletionTimes(previous.date, missionState.days?.[previous.date]).every(Boolean) ||
+            (missionPromptOwner === owner && promptedMissionDate === route) ||
+            entryScreen.style.display !== 'flex' || document.querySelector('dialog[open]')) return;
+        const [, month, day] = today.split('-').map(Number);
+        document.getElementById('mission-day-question').textContent =
+            `오늘은 ${month}/${day}일이예요. 전날 미션을 진행하시겠어요?`;
+        missionDayDialog.returnValue = '';
+        missionPromptOwner = owner;
+        promptedMissionDate = route;
+        missionDayDialog.addEventListener('close', () => {
+            if (currentUserUid !== owner || kstDay() !== today) return;
+            shownMissionDay = missionDayDialog.returnValue === 'previous' ? previous.date : today;
+            renderStackUpHome();
+        }, { once: true });
+        missionDayDialog.showModal();
+    }, 0);
+}
+
 function startHomeMission(action, button) {
-    const today = missionForDay(kstDay());
-    const preceding = previousGraceMission();
-    const previous = action === 'review' && preceding?.date <= FIRST_MISSION ? null : preceding;
-    const run = mission => {
-        if (!mission || simulatedNow() >= missionDeadline(mission.date)) {
-            showAppNotice('선택한 날짜에 진행할 수 있는 미션이 없어요.');
-            return;
-        }
-        shownMissionDay = mission.date;
-        if (action === 'record') openTrackerStudy(mission.chapter, mission.part, mission);
-        else startDailyReview(mission, button);
-    };
-    if (!previous) {
-        run(today);
+    const mission = displayedHomeMission();
+    if (!mission || !canRunMission(mission.date, mission.makeup)) {
+        showAppNotice('선택한 날짜에 진행할 수 있는 미션이 없어요.');
         return;
     }
-    if (missionDayDialog.open) return;
-    document.getElementById('mission-day-question').textContent =
-        `한국시간 새벽 2시까지 전날(${previous.date.slice(5).replace('-', '.')}) 미션을 진행할 수 있어요. 전날 미션을 진행할까요?`;
-    missionDayDialog.returnValue = '';
-    missionDayDialog.addEventListener('close', () => {
-        if (missionDayDialog.returnValue === 'previous') run(previous);
-        else if (missionDayDialog.returnValue === 'today') run(today);
-    }, { once: true });
-    missionDayDialog.showModal();
+    if (action === 'record') openTrackerStudy(mission.chapter, mission.part, mission);
+    else if (mission.date > FIRST_MISSION) startDailyReview(mission, button);
 }
 
 function renderStackUpHome() {
@@ -412,11 +474,20 @@ function renderStackUpHome() {
     const tracker = document.getElementById('tracker-chapters');
     const today = kstDay();
     const previous = previousGraceMission();
-    const mission = (previous?.date === shownMissionDay ? previous : missionForDay(today)) || previous;
+    const mission = displayedHomeMission(today);
+    offerPreviousMission(today, previous);
     const date = mission?.date || today;
     displayedMissionGraceDay = previous?.date || '';
     const day = missionState.days?.[date];
-    document.getElementById('today-date').textContent = today.replaceAll('-', '.');
+    renderedHomeDate = date;
+    renderedCalendarDay = today;
+    const heading = document.getElementById('today-heading');
+    if (heading) {
+        const [, month, dayOfMonth] = date.split('-').map(Number);
+        heading.textContent = mission?.makeup ? `🔥 지난 미션 (${month}/${dayOfMonth})`
+            : date === today ? '🔥 오늘의 미션' : '🔥 어제의 미션';
+    }
+    document.getElementById('mission-back-today').hidden = !mission || date === today;
     board.replaceChildren();
     document.getElementById('review-settings-button').disabled = !progressReady;
     document.getElementById('progress-reset-button').disabled = !progressReady;
@@ -425,30 +496,43 @@ function renderStackUpHome() {
             date < FIRST_MISSION ? '미션은 12월 7일에 시작해요.' : '오늘은 미션이 없어요.'));
     } else {
         const missions = [
-            ['CH ' + mission.chapter + '　' + MISSION_PART_TITLES[mission.part], '오늘의 진도 녹음하기', day?.recordedAt,
+            ['CH ' + mission.chapter + '　' + MISSION_PART_TITLES[mission.part], mission.makeup ? '진도 녹음하기' : '오늘의 진도 녹음하기', day?.recordedAt,
                 event => startHomeMission('record', event.currentTarget)],
-            ['누적 복습하기', '전일까지의 문장카드', day?.review?.completedAt,
+            ['누적 복습하기', '전일까지의 문장 복습하기', day?.review?.completedAt,
                 event => startHomeMission('review', event.currentTarget)]
         ];
         if (mission.date <= FIRST_MISSION) missions.pop();
-        for (const [index, [title, detail, completedAt, run]] of missions.entries()) {
-            const button = missionButton('', 'home-mission' + (completedAt ? ' done' : ''), run);
-            button.disabled = !progressReady;
+        for (const [index, [title, detail, savedCompletion, run]] of missions.entries()) {
+            const reviewPlan = index === 1 && progressReady
+                ? cumulativeReviewPlan(date, priorCards(date), missionState, cardStats, mission.makeup) : null;
+            const staleFirstCompletion = date === FIRST_REVIEW_MISSION && !day?.review?.keys?.length && reviewPlan?.keys.length;
+            const completedAt = staleFirstCompletion ? null : savedCompletion;
+            const reviewCard = index === 1;
+            const cardClass = 'home-mission' + (completedAt ? ' done' : '');
+            const button = reviewCard ? element('article', cardClass + ' home-review-mission')
+                : missionButton('', cardClass, run);
+            if (!reviewCard) button.disabled = !progressReady;
             const details = element('div', 'home-mission-copy');
             let reviewSummary = '';
-            let resumeReview = false;
+            let resumeReview = index === 0 && !completedAt && Boolean(day?.recordingStartedAt);
             let backlogRecommendation;
             details.append(element('span', 'home-mission-kicker', detail), element('strong', '', title));
-            if (index === 1 && progressReady) {
-                const { keys, candidateCount, existing, settings } = cumulativeReviewPlan(date, priorCards(date));
-                backlogRecommendation = recommendReviewSettings(date, candidateCount - keys.length, settings);
+            if (reviewPlan) {
+                const { keys, candidateCount, existing } = reviewPlan;
+                if (!mission.makeup) backlogRecommendation = recommendReviewSettings(candidateCount);
                 const done = keys.filter(key => existing?.done?.[key]).length;
                 resumeReview = done > 0 && done < keys.length && !completedAt;
-                const counts = `전체 복습 대상 ${candidateCount}장 · 오늘 학습 ${keys.length}장`;
-                const progress = done ? ` · 완료 ${done}장` : '';
-                const deferred = candidateCount > keys.length ? ` · 한도로 밀림 ${candidateCount - keys.length}장` : '';
-                reviewSummary = counts + progress + deferred;
-                details.append(element('span', 'home-mission-review-count', reviewSummary));
+                const counts = `전체 복습 대상 ${candidateCount}장 · ${mission.makeup ? '복습' : '오늘 학습'} ${keys.length}장`;
+                const deferred = Math.max(0, candidateCount - keys.length);
+                reviewSummary = counts + (deferred ? ` · 다음 복습 ${deferred}장` : '');
+                const summary = element('div', 'home-mission-review-count', reviewSummary);
+                if (deferred && !mission.makeup && !completedAt) {
+                    summary.append(document.createTextNode(' · '), missionButton('복습재설정⚙️', 'home-review-reset', () => {
+                        if (backlogRecommendation) openReviewBacklogNotice(date, backlogRecommendation);
+                        else openReviewSettings();
+                    }));
+                }
+                details.append(summary);
             }
             if (completedAt && Number.isFinite(Date.parse(completedAt))) {
                 const time = new Intl.DateTimeFormat('ko-KR', {
@@ -457,11 +541,20 @@ function renderStackUpHome() {
                 }).format(new Date(completedAt));
                 details.append(element('span', 'home-mission-time', time + ' (KST) 완료'));
             }
-            const state = element('span', 'home-mission-state', completedAt ? '' : resumeReview ? '이어하기' : '미션 시작');
+            const stateClass = 'home-mission-state' + (resumeReview ? ' resume' : '');
+            const stateText = completedAt ? '' : resumeReview ? '이어하기' : '미션 시작';
+            const state = reviewCard ? missionButton(stateText, stateClass, run) : element('span', stateClass, stateText);
+            if (reviewCard) {
+                state.disabled = !progressReady;
+                button.addEventListener('click', event => {
+                    if (!event.target.closest('button')) state.click();
+                });
+            }
             if (completedAt) {
-                state.setAttribute('aria-hidden', 'true');
-                button.title = '완료한 미션 다시 하기';
-                button.setAttribute('aria-label', [detail, title, reviewSummary, '완료한 미션 다시 하기'].filter(Boolean).join(' · '));
+                if (!reviewCard) state.setAttribute('aria-hidden', 'true');
+                const action = reviewCard ? state : button;
+                action.title = '완료한 미션 다시 하기';
+                action.setAttribute('aria-label', [detail, title, reviewSummary, '완료한 미션 다시 하기'].filter(Boolean).join(' · '));
             } else {
                 const arrow = element('span', 'home-mission-arrow', '›');
                 arrow.setAttribute('aria-hidden', 'true');
@@ -469,15 +562,7 @@ function renderStackUpHome() {
             }
             button.append(details, state);
             board.append(button);
-            if (backlogRecommendation) {
-                const { days, severe, deferred } = backlogRecommendation;
-                const suggestion = element('aside', 'review-limit-recommendation');
-                const options = buildReviewBacklogOptions(backlogRecommendation);
-                const message = severe ? `한도로 밀린 카드가 ${deferred}장이에요.` : `최근 7일 중 ${days}일에 복습 카드가 밀렸어요.`;
-                suggestion.append(element('p', '', message), options);
-                if (severe) scheduleReviewBacklogNotice(date, backlogRecommendation, message);
-                board.append(suggestion);
-            }
+            if (backlogRecommendation && !completedAt) scheduleReviewBacklogNotice(date, backlogRecommendation);
         }
     }
 
@@ -501,10 +586,10 @@ function renderStackUpHome() {
     jubMission.append(jubDetails, start);
     jubMission.disabled = !progressReady || !canStartJubSubMission(today);
     if (progressReady && jubMission.disabled) jubMission.title = '포도 1송이부터 참여할 수 있어요.';
-    board.append(jubMission);
+    if (!mission?.makeup) board.append(jubMission);
 
     const audio = document.getElementById('home-mission-audio');
-    const recordingDate = missionRecordings.has(date) ? date
+    const recordingDate = mission?.makeup || missionRecordings.has(date) ? date
         : previous && missionRecordings.has(previous.date) ? previous.date : date;
     const clip = missionRecordings.get(recordingDate);
     const recordingMission = missionForDay(recordingDate);
@@ -600,22 +685,25 @@ function renderMissionCalendar() {
         if (dayNumber < 1) continue;
         const date = isoDay(Date.UTC(year, month, dayNumber));
         const certification = missionCertification(date, now);
-        const number = element('span', 'calendar-date-number', String(dayNumber));
+        const canOpen = progressReady && SCHEDULE.has(date) && date <= today;
+        const number = canOpen ? missionButton(String(dayNumber), 'calendar-date-number', () => selectCalendarMission(date))
+            : element('span', 'calendar-date-number', String(dayNumber));
         dayCell.append(number);
         dayCell.classList.toggle('today', date === today);
         if (certification) {
-            const success = certification === 'complete';
-            if (success) {
-                number.classList.add('certified');
-            } else {
-                number.classList.add('cert-missed');
-            }
-            dayCell.setAttribute('aria-label', dayNumber + '일 인증 ' + (success ? '성공' : '실패'));
+            const labels = { complete: '인증 성공', missed: '미완료', makeup: '보충 완료' };
+            const styles = { complete: 'certified', missed: 'cert-missed', makeup: 'cert-makeup' };
+            number.classList.add(styles[certification]);
+            (canOpen ? number : dayCell).setAttribute('aria-label',
+                `${month + 1}월 ${dayNumber}일 ${labels[certification]}${canOpen ? ', 미션 열기' : ''}`);
+        } else if (canOpen) {
+            number.setAttribute('aria-label', `${month + 1}월 ${dayNumber}일 미션 열기`);
         }
         if (date === today) dayCell.setAttribute('aria-current', 'date');
     }
     const legend = element('p', 'cert-legend');
-    legend.append(element('span', 'complete', '○ 인증 성공'), element('span', 'missed', '× 인증 실패'));
+    legend.append(element('span', 'complete', '○ 기한 내 완료'), element('span', 'missed', '× 미완료'),
+        element('span', 'makeup', '△ 보충 완료'));
     calendar.replaceChildren(head, grid, legend);
     if (focusedControl === 'previous') previous.focus({ preventScroll: true });
     if (focusedControl === 'next') next.focus({ preventScroll: true });
@@ -648,22 +736,30 @@ function attachStudyTools(chapter, part) {
     pendingRecordingMission = null;
     pendingTrackerReturn = false;
     const session = studySession = { mission, completing: false };
+    if (mission) {
+        session.finishedRecording = false;
+        session.ratingCards = makeChapterCards(chapter, [part]);
+        session.ratings = { ...missionState.days?.[mission.date]?.recordingRatings };
+        attachRecordingRatings(session);
+    }
     if (!TRACKER_PARTS.some(([partKey]) => partKey === part)) return;
 
     if (mission) {
         const controls = element('div', 'study-actions mission-record-controls');
-        const start = missionButton('🎙️ 녹음 시작', 'study-action', startProgressRecording);
-        start.id = 'progress-record-start';
-        const stop = missionButton('⏹️ 녹음 중지', 'study-action', () => stopRecording());
-        stop.id = 'progress-record-stop';
+        const toggle = missionButton('🎙️녹음시작', 'study-action mission-record-toggle', () => {
+            if (activeCapture || session.finishedRecording) complete.click();
+            else startProgressRecording();
+        });
+        toggle.id = 'progress-record-toggle';
         const hint = element('span', 'mission-record-hint', '준비되면 시작버튼을 눌러주세요.');
         hint.id = 'mission-record-hint';
-        controls.append(start, stop, hint);
+        const back = missionButton('← 뒤로가기', 'study-action', () => leaveRecordingMission(session));
+        back.id = 'progress-record-back';
+        controls.append(back, toggle, hint);
         mainStudyContainer.querySelector('.section-title')?.before(controls);
-        syncProgressRecorder();
     }
 
-    const complete = missionButton(mission ? '녹음 완료' : '학습 완료', 'study-action round-action', async () => {
+    const complete = missionButton(mission ? '✅ 미션완료' : '학습 완료', 'study-action round-action', async () => {
         if (complete.disabled) return;
         complete.disabled = true;
         session.completing = true;
@@ -684,14 +780,36 @@ function attachStudyTools(chapter, part) {
             if (!missionRecordings.has(mission.date) && !missionState.days?.[mission.date]?.recordedAt) {
                 throw new Error('녹음을 먼저 마친 뒤 녹음 완료를 눌러 주세요.');
             }
+            const ratings = recordingRatingPatch(session);
+            if (Object.keys(ratings).length !== new Set(session.ratingCards.map(cardKey)).size) {
+                session.completing = false;
+                complete.disabled = false;
+                syncProgressRecorder();
+                const dialog = document.getElementById('recording-rating-required');
+                dialog.addEventListener('close', () => {
+                    const first = mainStudyContainer.querySelector('.recording-card-rating:not(.rated) button');
+                    first?.scrollIntoView({ block: 'center' });
+                    first?.focus({ preventScroll: true });
+                }, { once: true });
+                dialog.showModal();
+                return;
+            }
             const kept = await (session.recordingSaved ?? true);
             await updateMissionState(state => {
-                if (state.days?.[mission.date]?.recordedAt) return null;
+                const previous = state.days?.[mission.date];
                 const now = simulatedNow();
-                if (now >= missionDeadline(mission.date)) throw new Error('이 미션은 한국시간 새벽 2시에 마감됐어요.');
-                return { stackUpHome: { days: { [mission.date]: { recordedAt: new Date(now).toISOString() } } } };
+                if (!canRunMission(mission.date, mission.makeup, now)) throw new Error('이 날짜의 미션을 다시 열어 주세요.');
+                if (mission.makeup && previous?.recordedAt) return null;
+                return {
+                    cardStats: ratings,
+                    stackUpHome: { memory: seedRecordingMemory(state, mission.date, ratings, now), days: { [mission.date]: {
+                        recordedAt: previous?.recordedAt || new Date(now).toISOString(),
+                        recordingRetention: previous?.recordingRetention || getReviewSettings(state.reviewSettings).retention,
+                        recordingRatings: ratings
+                    } } }
+                };
             });
-            if (studySession === session && complete.isConnected && document.body.classList.contains('mission-study')) {
+            if (studySession === session && document.body.classList.contains('mission-study')) {
                 if (kept) showEntryScreen();
                 else showMissionResult('기기에 녹음을 보관하지 못했어요. 지금 홈에서 음성 파일을 저장할 수 있어요.');
                 offerJubHarvestInvite();
@@ -703,23 +821,87 @@ function attachStudyTools(chapter, part) {
             if (studySession === session) syncProgressRecorder();
         }
     });
-    const footer = element('div', 'study-tools study-completion-footer');
-    footer.append(complete);
-    mainStudyContainer.append(footer);
+    if (mission) {
+        syncProgressRecorder();
+    } else {
+        const footer = element('div', 'study-tools study-completion-footer');
+        footer.append(complete);
+        mainStudyContainer.append(footer);
+    }
+}
+
+function recordingRatingPatch(session) {
+    return Object.fromEntries(session.ratingCards.map(cardKey)
+        .filter(key => Object.hasOwn(RATINGS, session.ratings[key]))
+        .map(key => [key, session.ratings[key]]));
+}
+
+function attachRecordingRatings(session) {
+    const rows = new Map([...mainStudyContainer.querySelectorAll('[data-study-memo-index]')]
+        .map(button => [Number(button.dataset.studyMemoIndex), button.closest('.chat-row') || button.closest('.card-with-jub')]));
+    for (const card of session.ratingCards) {
+        const key = cardKey(card);
+        const group = element('div', 'recording-card-rating status-choice-grp');
+        group.setAttribute('role', 'group');
+        group.setAttribute('aria-label', '이 문장의 성취도');
+        const choices = Object.keys(RATINGS).map((rating, index) => {
+            const button = missionButton(rating, 'status-badge-btn ' + ['tg', 'bb', 'bg'][index], event => {
+                event.stopPropagation();
+                session.ratings[key] = rating;
+                update();
+            });
+            button.dataset.rating = rating;
+            return button;
+        });
+        function update() {
+            group.classList.toggle('rated', Object.hasOwn(RATINGS, session.ratings[key]));
+            for (const button of choices) {
+                const selected = button.dataset.rating === session.ratings[key];
+                button.classList.toggle('disabled-gray', !selected);
+                button.setAttribute('aria-pressed', selected);
+            }
+        }
+        group.append(...choices);
+        update();
+        rows.get(card.idx)?.after(group);
+    }
+}
+
+async function leaveRecordingMission(session) {
+    if (studySession !== session || session.completing) return;
+    session.completing = true;
+    syncProgressRecorder();
+    try {
+        if (activeCapture) await new Promise(resolve => stopRecording(resolve));
+        await session.recordingSaved;
+        const date = session.mission.date;
+        await updateMissionState(state => ({
+            stackUpHome: { days: { [date]: {
+                recordingStartedAt: state.days?.[date]?.recordingStartedAt || new Date(simulatedNow()).toISOString(),
+                recordingRatings: recordingRatingPatch(session)
+            } } }
+        }));
+        if (studySession === session) showEntryScreen();
+    } catch (error) {
+        showAppNotice(error.message || '진행 상태를 저장하지 못했어요. 다시 시도해 주세요.');
+        session.completing = false;
+        syncProgressRecorder();
+    }
 }
 
 function syncProgressRecorder() {
-    const start = document.getElementById('progress-record-start');
-    const stop = document.getElementById('progress-record-stop');
-    if (!studySession?.mission || !start || !stop) return;
+    const toggle = document.getElementById('progress-record-toggle');
+    if (!studySession?.mission || !toggle) return;
     const capture = activeCapture;
     const running = capture?.started && !capture.stopping;
-    start.hidden = !!running;
-    start.disabled = !!capture || studySession.completing;
-    start.textContent = capture ? (capture.stopping ? '녹음 저장 중…' : '마이크 준비 중…') : '🎙️ 녹음 시작';
-    stop.hidden = !running;
-    stop.disabled = studySession.completing;
-    document.getElementById('mission-record-hint').hidden = Boolean(capture);
+    const hasRecording = missionRecordings.has(studySession.mission.date);
+    const reviewPhase = !capture && hasRecording && studySession.finishedRecording;
+    toggle.dataset.phase = reviewPhase ? 'complete' : running || capture?.stopping ? 'stop' : 'start';
+    toggle.textContent = reviewPhase ? '✅ 미션완료' : running ? '⏹️녹음중지'
+        : capture?.stopping ? '녹음 저장 중…' : capture ? '마이크 준비 중…' : '🎙️녹음시작';
+    toggle.disabled = Boolean(studySession.completing || (capture && !running));
+    document.getElementById('progress-record-back').disabled = studySession.completing;
+    document.getElementById('mission-record-hint').hidden = Boolean(capture || hasRecording);
 }
 
 function startProgressRecording() {
@@ -739,21 +921,23 @@ function startProgressRecording() {
 
 function beginProgressRecording(session, uid) {
     const mission = session.mission;
-    if (simulatedNow() >= missionDeadline(mission.date)) {
-        showAppNotice('이 미션은 한국시간 새벽 2시에 마감됐어요.');
+    if (!canRunMission(mission.date, mission.makeup)) {
+        showAppNotice('이 날짜의 미션을 다시 열어 주세요.');
         return;
     }
     beginCapture({
         preferM4a: true,
         accept: blob => {
-            if (uid !== currentUserUid || simulatedNow() >= missionDeadline(mission.date)) return;
+            if (uid !== currentUserUid || !canRunMission(mission.date, mission.makeup)) return;
 
             const type = blob.type.split(';')[0];
             const extension = ({'audio/mp4':'m4a', 'video/mp4':'m4a', 'audio/webm':'webm', 'video/webm':'webm',
                 'audio/ogg':'ogg', 'audio/wav':'wav', 'audio/aac':'aac', 'audio/mpeg':'mp3'})[type] || 'bin';
             const file = new File([blob], 'StackUp_' + mission.date + '_CH' + mission.chapter + '_' +
                 mission.label.replaceAll(' ', '-') + '.' + extension, { type: type || 'application/octet-stream' });
-            session.recordingSaved = storeMissionRecording(mission.date, file);
+            session.finishedRecording = true;
+            session.recordingSaved = storeMissionRecording(mission.date, file,
+                missionDeadline(mission.makeup ? kstDay() : mission.date));
         }
     });
 }
@@ -857,7 +1041,7 @@ function priorCards(date) {
 
 function getReviewSettings(settings, preserveSessionSettings = false) {
     const savedLimit = settings?.limit;
-    const validLimit = Number.isInteger(savedLimit) && savedLimit >= 30 && savedLimit <= 50;
+    const validLimit = Number.isInteger(savedLimit) && savedLimit >= 30 && (preserveSessionSettings || savedLimit <= 50);
     const limit = validLimit
         ? (preserveSessionSettings ? savedLimit : closestReviewLimit(savedLimit)) : DEFAULT_REVIEW_SETTINGS.limit;
     const savedRetention = settings?.retention;
@@ -870,21 +1054,13 @@ function getReviewSettings(settings, preserveSessionSettings = false) {
 
 const REVIEW_LIMITS = [30, 35, 40, 45, 50];
 
-function recommendReviewSettings(date, todayDeferred, todaySettings) {
-    const { limit, retention } = getReviewSettings(missionState.reviewSettings);
-    const nextLimit = REVIEW_LIMITS.find(option => option > limit);
-    const lowerRetention = REVIEW_RETENTIONS.findLast(option => option < retention);
-    if (!nextLimit && !lowerRetention) return null;
-
-    const matches = settings => settings?.limit === limit && settings.retention === retention;
-    const since = isoDay(utcDay(date) - 6 * DAY_MS);
-    let days = matches(todaySettings) && todayDeferred > 0 ? 1 : 0;
-    for (const [day, entry] of Object.entries(missionState.days || {})) {
-        if (day < since || day >= date || !SCHEDULE.has(day)) continue;
-        if (matches(entry?.review?.settings) && entry.review.deferredCount > 0) days++;
-    }
-    const severe = matches(todaySettings) && todayDeferred >= limit;
-    return days >= 3 || severe ? { nextLimit, lowerRetention, days, severe, deferred: todayDeferred } : null;
+function recommendReviewSettings(candidateCount) {
+    if (candidateCount <= 30) return null;
+    return {
+        candidateCount,
+        limits: REVIEW_LIMITS.filter(limit => limit > 30 && limit < candidateCount),
+        adjustRetention: candidateCount > 51
+    };
 }
 
 
@@ -901,62 +1077,82 @@ function selectedReviewRetention() {
     return Number(document.querySelector('input[name="review-retention"]:checked').value);
 }
 
-function renderReviewIntervalExamples() {
-    const retention = selectedReviewRetention() / 100;
+function renderReviewIntervalExamples(examples = document.getElementById('review-interval-examples'),
+    targetRetention = selectedReviewRetention()) {
+    const retention = targetRetention / 100;
     const now = simulatedNow();
-    const list = document.getElementById('review-interval-examples');
-    list.replaceChildren();
+    examples.replaceChildren();
     if (!window.StackUpFsrs) {
-        list.append(element('li', '', '복습 간격을 불러오지 못했어요.'));
+        const row = examples.insertRow();
+        const cell = row.insertCell();
+        cell.colSpan = 3;
+        cell.textContent = '복습 간격을 불러오지 못했어요.';
         return;
     }
-    const earlier = StackUpFsrs.rate(null, '술술', now - 2 * DAY_MS, DEFAULT_REVIEW_SETTINGS.retention / 100);
+    const firstGood = StackUpFsrs.rate(null, '술술', now, retention);
+    const earlier = StackUpFsrs.rate(null, '술술', now - (firstGood.due - now), retention);
+    const today = utcDay(kstDay(now));
     for (const rating of Object.keys(REVIEW_STATUS_WEIGHTS)) {
-        const card = StackUpFsrs.rate(earlier, rating, now, retention);
-        const days = Math.round((utcDay(kstDay(card.due)) - utcDay(kstDay(now))) / DAY_MS);
-        list.append(element('li', '', rating + ' · ' + days + '일 후 복습'));
+        const row = examples.insertRow();
+        const label = element('th', '', rating);
+        label.scope = 'row';
+        row.append(label);
+        for (const previousCard of [null, earlier]) {
+            const card = StackUpFsrs.rate(previousCard, rating, now, retention);
+            const days = Math.round((utcDay(kstDay(card.due)) - today) / DAY_MS);
+            row.insertCell().textContent = days + '일 후';
+        }
     }
 }
 
-function buildReviewBacklogOptions({ nextLimit, lowerRetention }, beforeOpen = () => {}) {
+function openReviewBacklogNotice(date, { limits, candidateCount, adjustRetention }) {
+    const dialog = document.getElementById('review-backlog-dialog');
+    if (dialog.open) return;
     const options = element('div', 'review-backlog-options');
-    if (nextLimit) options.append(missionButton(`하루 한도 ${nextLimit}장으로 ›`, 'study-action', () => {
-        beforeOpen();
-        openReviewRecommendation({ limit: nextLimit });
-    }));
-    if (lowerRetention) options.append(missionButton(`목표 기억률 ${lowerRetention}%로 ›`, 'study-action', () => {
-        beforeOpen();
-        openReviewRecommendation({ retention: lowerRetention });
-    }));
-    return options;
+    const choose = change => {
+        dialog.close();
+        openReviewRecommendation(change, date);
+    };
+    for (const limit of limits) {
+        options.append(missionButton(`${limit}장`, 'study-action', () => choose({ limit })));
+    }
+    options.append(missionButton(`전체 ${candidateCount}장`, 'study-action', () => choose({ all: true })));
+    if (adjustRetention) options.append(missionButton('목표 기억률 조정하기', 'study-action', () => choose({ chooseRetention: true })));
+    document.getElementById('review-backlog-message').textContent = `전체 복습 대상 ${candidateCount}장 중 오늘 학습할 양을 선택해 주세요.`;
+    document.getElementById('review-backlog-choices').replaceChildren(options);
+    dialog.showModal();
+    sessionStorage.setItem(reviewBacklogNoticeKey(), date);
 }
 
-function scheduleReviewBacklogNotice(date, recommendation, message) {
+function reviewBacklogNoticeKey() {
+    return `stackup.backlog.${testMode ? 'test' : 'live'}.${currentUserUid}`;
+}
+
+function scheduleReviewBacklogNotice(date, recommendation) {
     const uid = currentUserUid;
-    const key = `stackup.backlog.${testMode ? 'test' : 'live'}.${uid}`;
     setTimeout(() => {
-        if (uid !== currentUserUid || sessionStorage.getItem(key) === date ||
+        if (uid !== currentUserUid || displayedHomeMission()?.date !== date || sessionStorage.getItem(reviewBacklogNoticeKey()) === date ||
             !document.body.classList.contains('stack-home') || document.querySelector('dialog[open]')) return;
-        const dialog = document.getElementById('review-backlog-dialog');
-        document.getElementById('review-backlog-message').textContent = message;
-        document.getElementById('review-backlog-choices').replaceChildren(
-            buildReviewBacklogOptions(recommendation, () => dialog.close())
-        );
-        dialog.showModal();
-        sessionStorage.setItem(key, date);
+        openReviewBacklogNotice(date, recommendation);
     }, 0);
 }
 
 const reviewRecommendationDialog = document.getElementById('review-recommendation-dialog');
 let pendingReviewRecommendation;
 
-function openReviewRecommendation(change) {
+function openReviewRecommendation(change, date) {
     if (!progressReady || reviewRecommendationDialog.open) return;
-    pendingReviewRecommendation = change;
+    pendingReviewRecommendation = { change, date };
     const settings = getReviewSettings(missionState.reviewSettings);
-    document.getElementById('review-recommendation-text').textContent = change.limit
-        ? `하루 복습 한도를 ${settings.limit}장에서 ${change.limit}장으로 바꿀까요? 새 복습 목록부터 적용돼요.`
-        : `목표 기억률을 ${settings.retention}%에서 ${change.retention}%로 바꿀까요? 저장된 복습일은 해당 카드를 다음에 평가할 때 갱신돼요.`;
+    const retentionOptions = document.getElementById('review-recommendation-retention');
+    retentionOptions.hidden = !change.chooseRetention;
+    retentionOptions.disabled = !change.chooseRetention;
+    retentionOptions.querySelector(`[value="${settings.retention}"]`).checked = true;
+    if (change.chooseRetention) refreshRecommendationIntervals();
+    document.getElementById('review-recommendation-text').textContent = change.chooseRetention
+        ? '목표 기억률을 선택하면 저장된 복습일과 오늘 남은 카드 목록을 다시 계산해요.'
+        : change.all ? '오늘 복습 대상 전체를 학습할까요? 평소 하루 한도는 유지돼요.'
+            : `하루 복습 한도를 ${change.limit}장으로 설정할까요? 완료하지 않은 당일 복습에도 적용돼요.`;
     reviewRecommendationDialog.querySelector('[role=alert]').textContent = '';
     reviewRecommendationDialog.showModal();
 }
@@ -965,22 +1161,73 @@ reviewRecommendationDialog.addEventListener('cancel', event => {
     if (reviewRecommendationDialog.querySelector('[type=submit]').disabled) event.preventDefault();
 });
 
+function refreshRecommendationIntervals() {
+    const selected = document.querySelector('input[name="recommended-retention"]:checked');
+    renderReviewIntervalExamples(document.getElementById('review-recommendation-examples'), Number(selected.value));
+}
+
+function rescheduleReviewMemory(memory, retention) {
+    if (!window.StackUpFsrs) throw new Error('복습 계산 파일을 불러오지 못했어요.');
+    return Object.fromEntries(Object.entries(memory).flatMap(([key, card]) => {
+        if (!Number.isFinite(card?.last_review) || !(card.stability > 0)) return [];
+        const days = StackUpFsrs.interval(card.stability, retention / 100);
+        const due = card.last_review + days * DAY_MS;
+        return due === card.due && days === card.scheduled_days
+            ? [] : [[key, { ...card, due, scheduled_days: days }]];
+    }));
+}
+
+function reviewSettingsPatch(state, ratings, change, date) {
+    const previousSettings = getReviewSettings(state.reviewSettings);
+    const settings = getReviewSettings({ ...previousSettings, ...change });
+    const home = { reviewSettings: settings };
+    const source = date ? priorCards(date) : new Map();
+    const retentionChanged = settings.retention !== previousSettings.retention;
+    const inputs = date ? scheduledReviewInputs(date, source, state) : { memory: state.memory || {}, cards: source };
+    if (retentionChanged) {
+        const rescheduled = rescheduleReviewMemory(inputs.memory, settings.retention);
+        if (Object.keys(rescheduled).length) home.memory = rescheduled;
+    }
+
+    if (!date || !canRunMission(date) || date <= FIRST_MISSION) return { stackUpHome: home };
+    const review = state.days?.[date]?.review;
+    const staleFirstReview = date === FIRST_REVIEW_MISSION && !review?.keys?.length &&
+        cumulativeReviewPlan(date, source, state, ratings).keys.length > 0;
+    if (review?.completedAt && !staleFirstReview) return { stackUpHome: home };
+    const useAll = Boolean(change.all || (review?.all && change.limit == null));
+    if (review?.keys && review.settings?.limit === settings.limit && review.settings?.retention === settings.retention &&
+        !useAll && !review.all && !staleFirstReview) return { stackUpHome: home };
+    const memory = { ...inputs.memory, ...home.memory };
+    const done = new Set((review?.keys || []).filter(key => source.has(key) && review.done?.[key]));
+    const extra = chooseReviewKeys(new Map([...inputs.cards].filter(([key]) => !done.has(key))),
+        memory, date, ratings, useAll ? Infinity : Math.max(0, settings.limit - done.size));
+    const keys = [...done, ...shuffleJubPuzzle(extra.keys)];
+    home.days = { [date]: { review: {
+        ...(staleFirstReview && review?.completedAt ? { completedAt: null } : {}),
+        all: useAll, settings: { ...settings, limit: useAll ? Math.max(1, keys.length) : settings.limit },
+        keys, randomOrder: true, candidateCount: done.size + extra.candidateCount,
+        deferredCount: extra.deferredCount, oldestDeferredDays: extra.oldestDeferredDays
+    } } };
+    return { stackUpHome: home };
+}
+
 async function saveReviewRecommendation(event) {
     event.preventDefault();
     const form = event.currentTarget;
-    const change = pendingReviewRecommendation;
-    if (!change || !progressReady || form.querySelector('[type=submit]').disabled) return;
-    setSettingsFormBusy(form, true);
+    const pending = pendingReviewRecommendation;
+    if (!pending || !progressReady || form.querySelector('[type=submit]').disabled) return;
+    const selectedRetention = form.querySelector('input[name="recommended-retention"]:checked');
+    const change = pending.change.chooseRetention ? { retention: Number(selectedRetention.value) } : pending.change;
+    form.querySelector('[type=submit]').disabled = true;
     try {
-        await updateMissionState(state => ({
-            stackUpHome: { reviewSettings: getReviewSettings({ ...getReviewSettings(state.reviewSettings), ...change }) }
-        }));
+        await updateMissionState((state, document) =>
+            reviewSettingsPatch(state, document.cardStats || {}, change, pending.date));
         reviewRecommendationDialog.close();
         showAppNotice('복습 설정을 저장했어요.');
     } catch (error) {
         form.querySelector('[role=alert]').textContent = error.message || '저장하지 못했어요. 다시 시도해 주세요.';
     } finally {
-        setSettingsFormBusy(form, false);
+        form.querySelector('[type=submit]').disabled = false;
     }
 }
 
@@ -1004,7 +1251,9 @@ async function saveReviewSettings(event) {
     button.disabled = true;
     error.textContent = '';
     try {
-        await updateMissionState(() => ({ stackUpHome: { reviewSettings: getReviewSettings({ limit, retention }) } }));
+        const mission = displayedHomeMission();
+        const date = mission && !mission.makeup ? mission.date : kstDay();
+        await updateMissionState((state, data) => reviewSettingsPatch(state, data.cardStats || {}, { limit, retention }, date));
         document.getElementById('review-settings-dialog').close();
     } catch (cause) {
         error.textContent = cause.message;
@@ -1045,24 +1294,62 @@ function chooseReviewKeys(cards, memory, date, ratings = {}, limit = DEFAULT_REV
     return { keys: [...picked], candidateCount: candidates.length, deferredCount: candidates.length - picked.size, oldestDeferredDays };
 }
 
-function cumulativeReviewPlan(date, cards, state = missionState, ratings = cardStats) {
+function seedRecordingMemory(state, date, ratings, time, savedRetention) {
+    if (!window.StackUpFsrs || !Number.isFinite(time)) return {};
+    const retention = (savedRetention || getReviewSettings(state.reviewSettings).retention) / 100;
+    const reviewedAt = time >= missionDeadline(date) ? time : Math.min(time, missionDeadline(date) - MISSION_GRACE_MS - 1);
+    return Object.fromEntries(Object.entries(ratings).flatMap(([key, status]) =>
+        state.memory?.[key] || !Object.hasOwn(RATINGS, status)
+            ? []
+            : [[key, StackUpFsrs.rate(null, status, reviewedAt, retention)]]));
+}
+
+function scheduledReviewInputs(date, cards, state) {
+    const memory = { ...state.memory };
+    const waitingForRating = new Set();
+    for (const mission of SCHEDULE.values()) {
+        if (mission.date >= date) break;
+        const day = state.days?.[mission.date];
+        const ratings = day?.recordingRatings || {};
+        if (!day?.recordedAt || !Object.keys(ratings).length ||
+            Date.parse(day.recordedAt) <= Date.parse(state.recordingRatingsResetAt || "")) continue;
+        const sourceCards = makeChapterCards(mission.chapter, [mission.part]);
+        for (const card of sourceCards) {
+            const key = cardKey(card);
+            if (!cards.has(key)) continue;
+            if (Object.hasOwn(RATINGS, ratings[key])) waitingForRating.delete(key);
+            else if (!memory[key]) waitingForRating.add(key);
+        }
+        const relevant = Object.fromEntries(Object.entries(ratings).filter(([key]) => cards.has(key)));
+        Object.assign(memory, seedRecordingMemory({ ...state, memory }, mission.date, relevant, Date.parse(day.recordedAt), day.recordingRetention));
+    }
+    return { memory, cards: new Map([...cards].filter(([key]) => !waitingForRating.has(key))) };
+}
+
+function cumulativeReviewPlan(date, sourceCards, state = missionState, ratings = cardStats, makeup = false) {
+    const { memory, cards } = scheduledReviewInputs(date, sourceCards, state);
     const existing = state.days?.[date]?.review;
     const settings = existing?.keys
         ? getReviewSettings(existing.settings, true)
         : getReviewSettings(state.reviewSettings);
     const savedKeys = existing?.keys || [];
-    const available = savedKeys.filter(key => cards.has(key));
+    const available = savedKeys.filter(key => (makeup ? sourceCards : cards).has(key) && (
+        makeup ||
+        existing?.completedAt && savedKeys.length || existing?.done?.[key] ||
+        !Number.isFinite(memory[key]?.due) || kstDay(memory[key].due) <= date
+    ));
     const missing = available.length !== savedKeys.length;
-    const refresh = existing?.completedAt ? missing : !existing?.keys || missing || existing.candidateCount > cards.size;
+    const emptyFirstReview = date === FIRST_REVIEW_MISSION && cards.size > 0 && available.length === 0;
+    const refresh = emptyFirstReview || (existing?.completedAt ? missing : !existing?.keys || missing || existing.candidateCount > cards.size);
     if (!refresh && Number.isInteger(existing?.candidateCount)) {
         return {
             existing, settings, available, refresh, keys: available,
-            candidateCount: Math.max(available.length, Math.min(cards.size, existing.candidateCount))
+            candidateCount: Math.max(available.length, Math.min(makeup ? sourceCards.size : cards.size, existing.candidateCount))
         };
     }
     const selected = new Set(available);
     const remaining = new Map([...cards].filter(([key]) => !selected.has(key)));
-    const extra = chooseReviewKeys(remaining, existing?.completedAt && refresh ? {} : state.memory || {}, date, ratings,
+    const extra = chooseReviewKeys(remaining, memory, makeup ? kstDay() : date, ratings,
         refresh ? Math.max(0, settings.limit - available.length) : 0);
     const candidateCount = available.length + extra.candidateCount;
     return { existing, settings, available, extra, refresh, candidateCount, keys: [...available, ...extra.keys] };
@@ -1079,13 +1366,15 @@ async function startDailyReview(mission, button) {
     try {
         if (!window.StackUpFsrs) throw new Error('복습 계산 파일을 불러오지 못했어요.');
         const state = await updateMissionState((previous, document) => {
-            if (simulatedNow() >= missionDeadline(mission.date)) throw new Error('이 미션은 한국시간 새벽 2시에 마감됐어요.');
+            if (!canRunMission(mission.date, mission.makeup)) throw new Error('이 날짜의 미션을 다시 열어 주세요.');
             const { existing, settings, available, extra, refresh, candidateCount } =
-                cumulativeReviewPlan(mission.date, cards, previous, document.cardStats || {});
-            if (existing?.completedAt) return null;
+                cumulativeReviewPlan(mission.date, cards, previous, document.cardStats || {}, mission.makeup);
+            const staleFirstReview = mission.date === FIRST_REVIEW_MISSION && !available.length && extra?.keys.length;
+            if (existing?.completedAt && !staleFirstReview) return null;
             const done = existing?.done || {};
             if (!refresh && existing?.settings && existing.randomOrder && available.some(key => !done[key])) return null;
             const review = { keys: available, randomOrder: true, settings };
+            if (staleFirstReview) review.completedAt = null;
             if (refresh) {
                 review.keys = [...available, ...shuffleJubPuzzle(extra.keys)];
                 review.candidateCount = candidateCount;
@@ -1097,14 +1386,14 @@ async function startDailyReview(mission, button) {
             if (review.keys.every(key => done[key])) review.completedAt = new Date(simulatedNow()).toISOString();
             return { stackUpHome: { days: { [mission.date]: { review } } } };
         });
-        const { existing: review, keys: available } = cumulativeReviewPlan(mission.date, cards, state);
+        const { existing: review, keys: available } = cumulativeReviewPlan(mission.date, cards, state, cardStats, mission.makeup);
         if (!available.length) {
-            showMissionResult('오늘 복습할 카드가 없어요.');
+            showMissionResult(mission.makeup ? '이 날짜에 복습할 카드가 없어요.' : '오늘 복습할 카드가 없어요.');
             return;
         }
         switchMainMode('quiz');
         document.body.classList.add('mission-quiz');
-        dailyReview = { date: mission.date, ratings: {},
+        dailyReview = { date: mission.date, makeup: mission.makeup, ratings: {},
             ...(review.completedAt ? { practiceOnly: true, done: {} } : {}) };
         quizPool = available.map(key => cards.get(key));
         currentQuizIndex = review.completedAt ? 0 : available.findIndex(key => !review.done?.[key]);
@@ -1157,12 +1446,13 @@ async function scoreDailyReview(session, card, status) {
     }
     const now = simulatedNow();
     await updateMissionState(previous => {
-        if (simulatedNow() >= missionDeadline(session.date)) {
-            throw new Error('이 미션은 한국시간 새벽 2시에 마감됐어요.');
+        if (!canRunMission(session.date, session.makeup)) {
+            throw new Error('이 날짜의 미션을 다시 열어 주세요.');
         }
         const review = previous.days?.[session.date]?.review;
         if (!review || review.completedAt || !review.keys.includes(key) || review.done?.[key]) return null;
-        const memorized = previous.memory?.[key];
+        const memorized = previous.memory?.[key] ||
+            scheduledReviewInputs(session.date, new Map([[key, card]]), previous).memory[key];
         // The test clock can be moved back after a later review has already been saved.
         // Record completion for this date without feeding a negative interval to FSRS.
         const hasLaterReview = Number.isFinite(memorized?.last_review) && memorized.last_review > now;
@@ -1282,7 +1572,8 @@ setInterval(() => {
         if (entryScreen.style.display === 'flex') renderStackUpHome();
     }
     if (entryScreen.style.display !== 'flex') return;
-    if (document.getElementById('today-date').textContent !== kstDay().replaceAll('-', '.') ||
+    if (!document.querySelector('dialog[open]')) offerPreviousMission(kstDay(), previousGraceMission());
+    if (renderedHomeDate !== (displayedHomeMission()?.date || kstDay()) || renderedCalendarDay !== kstDay() ||
         displayedMissionGraceDay !== (previousGraceMission()?.date || '')) {
         calendarMonth = '';
         renderStackUpHome();
@@ -1331,6 +1622,10 @@ testMenu.addEventListener('keydown', event => {
 let adminAllowed = false;
 let adminLoading = false;
 let members = [];
+let adminServerMembers = [];
+const selectedAdminMembers = new Set();
+let adminResetRunning = false;
+let adminResetTargets = [];
 
 const adminDialog = document.getElementById('member-admin');
 const memberList = document.getElementById('admin-members');
@@ -1340,24 +1635,32 @@ const credentialInput = document.getElementById('admin-temporary-password');
 
 async function checkAdminAccess(uid) {
     hideMemberAdmin();
+    const user = auth.currentUser;
+    if (user?.uid !== uid || (user.email || '').split('@')[0].toLowerCase() !== 'raina') return;
+    const crown = document.getElementById('member-admin-button');
     try {
         await db.collection('studyUsers').limit(1).get({ source: 'server' });
         if (uid !== currentUserUid) return;
         adminAllowed = true;
-        document.getElementById('member-admin-button').hidden = false;
-    } catch (error) {
-        if (uid !== currentUserUid || !/^raina(?:@|$)/i.test(auth.currentUser?.email || '')) return;
-        const crown = document.getElementById('member-admin-button');
         crown.hidden = false;
+    } catch {
+        if (uid !== currentUserUid) return;
         crown.title = 'Firebase의 관리자 UID와 Firestore 규칙을 확인해 주세요.';
+        crown.hidden = false;
     }
 }
 
 function hideMemberAdmin() {
     adminAllowed = false;
-    document.getElementById('member-admin-button').hidden = true;
+    const crown = document.getElementById('member-admin-button');
+    crown.hidden = true;
+    crown.removeAttribute('title');
     if (adminDialog.open) adminDialog.close();
+    if (adminResetDialog.open) adminResetDialog.close();
     members = [];
+    adminServerMembers = [];
+    adminResetTargets = [];
+    selectedAdminMembers.clear();
     memberList.replaceChildren();
     clearAdminCredential();
 }
@@ -1373,7 +1676,6 @@ function openMemberAdmin() {
         showAppNotice('Firebase의 관리자 UID와 Firestore 규칙을 확인해 주세요.');
         return;
     }
-    document.getElementById('admin-create-panel').hidden = testMode;
     document.getElementById('admin-open-test').hidden = testMode;
     document.getElementById('admin-test-note').hidden = !testMode;
     adminDialog.showModal();
@@ -1387,8 +1689,8 @@ async function loadAdminMembers() {
     try {
         const result = await db.collection('studyUsers').get({ source: 'server' });
         if (uid !== currentUserUid || !adminAllowed) return;
-        members = result.docs;
-        renderAdminMembers();
+        adminServerMembers = result.docs;
+        refreshAdminMemberList();
     } catch (error) {
         if (uid === currentUserUid) adminMessage.textContent = error.message;
     } finally {
@@ -1396,42 +1698,265 @@ async function loadAdminMembers() {
     }
 }
 
+function readAdminTestMembers() {
+    return JSON.parse(localStorage.getItem(testStorageKey('admin-members')) || '{}');
+}
+
+function saveAdminTestMembers(data) {
+    localStorage.setItem(testStorageKey('admin-members'), JSON.stringify(data));
+}
+
+function refreshAdminMemberList() {
+    if (testMode) {
+        const records = new Map(adminServerMembers.map(doc => {
+            const { userId, email, lastLoginAt } = doc.data();
+            return [doc.id, { userId, email, lastLoginAt }];
+        }));
+        for (const [uid, data] of Object.entries(readAdminTestMembers())) {
+            if (data === null) records.delete(uid);
+            else records.set(uid, data);
+        }
+        records.set(currentUserUid, { ...records.get(currentUserUid), ...readTestProgress() });
+        members = [...records].map(([id, data]) => ({ id, data: () => data }));
+    } else {
+        members = [...adminServerMembers];
+    }
+    members.sort((a, b) => Number(b.id === currentUserUid) - Number(a.id === currentUserUid) ||
+        (a.data().userId || a.data().email || '').localeCompare(b.data().userId || b.data().email || '', 'ko'));
+    for (const uid of selectedAdminMembers) if (!members.some(member => member.id === uid)) selectedAdminMembers.delete(uid);
+    renderAdminMembers();
+}
+
 function renderAdminMembers() {
     const search = document.getElementById('admin-filter').value.trim().toLowerCase();
+    const now = simulatedNow();
+    const totalCards = new Set(Object.keys(studyCatalog).flatMap(chapter =>
+        makeChapterCards(chapter).map(cardKey))).size;
+    const lastLoginFormat = new Intl.DateTimeFormat('ko-KR', {
+        timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    });
     memberList.replaceChildren();
     for (const document of members) {
         const data = document.data();
-        const name = data.userId || data.email || (document.id === currentUserUid ? 'Raina' : '이름 미등록 회원');
+        const name = document.id === currentUserUid ? 'Raina (관리자)' : data.userId || data.email || '이름 미등록 회원';
         if (!(name + ' ' + (data.email || '') + ' ' + document.id).toLowerCase().includes(search)) continue;
         const days = data.stackUpHome?.days || {};
-        const completed = Object.entries(days).filter(([date, day]) => SCHEDULE.has(date) && missionCompletionTimes(date, day).every(Boolean)).length;
         const ratings = Object.values(data.cardStats || {}).filter(rating => ['술술', '버벅', '막힘'].includes(rating)).length;
-        const jubs = Array.isArray(data.jubs) ? data.jubs.length : 0;
-        const memos = Object.values(data.cardMemos || {}).filter(Boolean).length;
-        const review = days[kstDay(Date.now())]?.review;
+        const saved = Array.isArray(data.jubs) ? data.jubs : [];
+        const { penalties, completed, totalMissions, jubs, variants, memos } =
+            learningRecordSummary({ days }, saved, data.cardMemos || {}, now);
+        const review = days[kstDay(now)]?.review;
         const row = element('article', 'admin-member');
+        const detail = element('div', 'admin-member-detail');
         const metrics = element('div', 'admin-member-metrics');
-        metrics.append(element('span', '', `📚 평가 ${ratings}장`), element('span', '', `🎯 미션 완료 ${completed}일`),
-            element('span', '', `🧺 줍줍 ${jubs}장`), element('span', '', `📝 메모 ${memos}개`));
-        row.append(element('strong', '', '👤 ' + (document.id === currentUserUid ? name + ' (관리자)' : name)), metrics);
+        const percent = (done, total) => total ? Math.min(100, Math.round(done / total * 100)) : 0;
+        metrics.append(element('span', 'admin-penalties', `⚠️ 패널티 ${penalties}회`),
+            element('span', 'admin-learning', `📚 학습률 ${ratings}/${totalCards}장 (${percent(ratings, totalCards)}%)`),
+            element('span', 'admin-missions', `🎯 미션 완료 ${completed}/${totalMissions}일 (${percent(completed, totalMissions)}%)`),
+            element('span', '', `🧺 줍줍 ${jubs}장`), element('span', '', `✏️ 변형문장 ${variants}장`), element('span', '', `📝 메모 ${memos}개`));
+        const memberName = element('strong', '', name);
+        const memberLabel = element('label', 'admin-member-name');
+        const checkbox = element('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = selectedAdminMembers.has(document.id);
+        checkbox.value = document.id;
+        checkbox.dataset.memberReset = '';
+        checkbox.addEventListener('change', () => {
+            if (checkbox.checked) selectedAdminMembers.add(document.id);
+            else selectedAdminMembers.delete(document.id);
+            syncAdminResetSelection();
+        });
+        memberLabel.append(checkbox);
+        const icon = element('span', 'admin-member-icon', '●');
+        icon.setAttribute('aria-hidden', 'true');
+        memberLabel.append(icon, memberName);
+        const lastLogin = Date.parse(data.lastLoginAt);
+        const loginTime = Number.isFinite(lastLogin) ? lastLoginFormat.format(lastLogin) + ' KST' : '기록 없음';
+        const identity = element('div', 'admin-member-identity');
+        identity.append(memberLabel, element('span', 'admin-last-login', `최근 로그인: ${loginTime}`));
+        detail.append(identity, metrics);
+        row.append(detail);
+        const actions = element('div', 'admin-member-actions');
+        const remove = missionButton('삭제', 'study-action admin-delete-member',
+            event => deleteAdminMemberProfile(document.id, name, event.currentTarget));
+        remove.disabled = document.id === currentUserUid;
+        actions.append(missionButton('선택초기화', 'study-action admin-reset-member',
+            () => openAdminReset('member', document.id)), remove);
+        row.append(actions);
         if (Array.isArray(review?.keys)) {
             const done = review.keys.filter(key => review.done?.[key]).length;
-            row.append(element('p', '', `오늘 누적복습 ${done}/${review.keys.length}장`));
+            detail.append(element('p', '', `오늘 누적복습 ${done}/${review.keys.length}장`));
         }
         memberList.append(row);
     }
     if (!memberList.childElementCount) memberList.append(element('p', '', '표시할 회원이 없어요.'));
+    syncAdminResetSelection();
+}
+
+async function deleteAdminMemberProfile(uid, name, button) {
+    if (!adminAllowed || !uid || uid === currentUserUid || button.disabled) return;
+    if (testMode) {
+        if (!confirm(`테스트 목록에서 ${name} 회원을 삭제할까요?`)) return;
+        saveAdminTestMembers({ ...readAdminTestMembers(), [uid]: null });
+        refreshAdminMemberList();
+        return;
+    }
+    if (!confirm(`${name}의 회원 정보와 학습 기록을 삭제할까요? Firebase 로그인 계정은 별도로 관리돼요.`)) return;
+    const admin = currentUserUid;
+    button.disabled = true;
+    try {
+        await userDocument(uid).delete();
+        if (admin === currentUserUid && adminAllowed) {
+            await loadAdminMembers();
+            adminMessage.textContent = '회원의 저장 기록을 삭제했어요.';
+        }
+    } catch {
+        if (admin === currentUserUid && adminAllowed) adminMessage.textContent = '회원 기록을 삭제하지 못했어요. Firebase 권한을 확인해 주세요.';
+    } finally {
+        button.disabled = false;
+    }
+}
+
+const adminResetDialog = document.getElementById('admin-reset-dialog');
+
+function syncAdminResetSelection() {
+    const count = selectedAdminMembers.size;
+    document.getElementById('admin-reset-count').textContent = `${count}명 선택`;
+    document.getElementById('admin-reset-open').disabled = !count || adminResetRunning;
+}
+
+function toggleVisibleAdminMembers() {
+    const controls = [...memberList.querySelectorAll('[data-member-reset]')];
+    const select = controls.some(control => !control.checked);
+    for (const control of controls) {
+        control.checked = select;
+        if (select) selectedAdminMembers.add(control.value);
+        else selectedAdminMembers.delete(control.value);
+    }
+    syncAdminResetSelection();
+}
+
+async function openAdminReset(scope = 'selected', memberId = '') {
+    if (!adminAllowed || adminResetRunning || adminResetDialog.open) return;
+    let targets = scope === 'member' ? [memberId] : [...selectedAdminMembers];
+    if (scope === 'all' && testMode) {
+        targets = members.map(member => member.id);
+    } else if (scope === 'all') {
+        const uid = currentUserUid;
+        const button = document.getElementById('admin-reset-all');
+        if (button.disabled) return;
+        button.disabled = true;
+        try {
+            const snapshot = await db.collection('studyUsers').get({ source: 'server' });
+            if (uid !== currentUserUid || !adminAllowed || testMode || !adminDialog.open || adminResetDialog.open) return;
+            targets = snapshot.docs.map(doc => doc.id);
+        } catch {
+            adminMessage.textContent = '전체 회원을 불러오지 못했어요. 다시 시도해 주세요.';
+            return;
+        } finally {
+            button.disabled = false;
+        }
+    }
+    if (!targets.length) return;
+    adminResetTargets = targets;
+    const options = progressResetDialog.querySelector('.reset-options').cloneNode(true);
+    for (const choice of options.querySelectorAll('input')) choice.checked = false;
+    document.getElementById('admin-reset-options').replaceChildren(options);
+    document.getElementById('admin-reset-title').textContent = scope === 'all'
+        ? `⚠️ 전체 회원 데이터 초기화 (${targets.length}명)` : `선택한 회원 ${targets.length}명 초기화`;
+    adminResetDialog.querySelector('[role=alert]').textContent = '';
+    adminResetDialog.showModal();
+}
+
+adminResetDialog.addEventListener('cancel', event => {
+    if (adminResetRunning) event.preventDefault();
+});
+
+async function resetSelectedAdminMembers(event) {
+    event.preventDefault();
+    if (!adminAllowed || adminResetRunning) return;
+    const form = event.currentTarget;
+    const targets = [...adminResetTargets];
+    const selected = [...form.querySelectorAll('input:checked')];
+    const options = new Set(selected.map(input => input.name));
+    const message = form.querySelector('[role=alert]');
+    if (!targets.length || !options.size) {
+        message.textContent = '회원과 초기화 항목을 하나 이상 선택해 주세요.';
+        return;
+    }
+    const names = selected.map(input => input.closest('label').querySelector('strong').textContent);
+    if (!confirm(`${testMode ? '테스트 기록 ' : ''}${targets.length}명의 ${names.join(', ')} 기록을 초기화할까요? 이 작업은 되돌릴 수 없어요.`)) return;
+    const uid = currentUserUid;
+    const failed = [];
+    let updated = 0;
+    adminResetRunning = true;
+    setSettingsFormBusy(form, true);
+    try {
+        for (const target of targets) {
+            if (uid !== currentUserUid || !adminAllowed) return;
+            try {
+                if (testMode) {
+                    if (target === uid) {
+                        const next = progressAfterReset(readTestProgress(), options);
+                        localStorage.setItem(testStorageKey('progress'), JSON.stringify(next));
+                    } else {
+                        const data = members.find(member => member.id === target)?.data();
+                        if (!data) throw new Error('테스트 회원 기록을 찾지 못했어요.');
+                        saveAdminTestMembers({ ...readAdminTestMembers(), [target]: progressAfterReset(data, options) });
+                    }
+                } else {
+                    const ref = userDocument(target);
+                    await db.runTransaction(async transaction => {
+                        const data = (await transaction.get(ref)).data();
+                        if (!data) throw new Error('회원 기록을 찾지 못했어요.');
+                        transaction.set(ref, progressAfterReset(data, options));
+                    });
+                }
+                if (uid !== currentUserUid || !adminAllowed) return;
+                selectedAdminMembers.delete(target);
+                updated++;
+            } catch { failed.push(target); }
+        }
+        if (uid !== currentUserUid || !adminAllowed) return;
+        if (targets.includes(uid) && !failed.includes(uid)) {
+            await fetchUserProgressFromFirestore();
+        }
+        if (testMode) refreshAdminMemberList();
+        else await loadAdminMembers();
+        if (failed.length) {
+            adminResetTargets = failed;
+            message.textContent = `${updated}명 완료 · ${failed.length}명 미처리. 다시 실행하면 미처리 회원만 처리해요.`;
+        } else {
+            adminResetDialog.close();
+            adminMessage.textContent = `${updated}명의 선택한 항목을 초기화했어요.`;
+        }
+    } finally {
+        adminResetRunning = false;
+        setSettingsFormBusy(form, false);
+        syncAdminResetSelection();
+    }
 }
 
 document.getElementById('admin-create').addEventListener('submit', async event => {
     event.preventDefault();
-    if (!adminAllowed || testMode) return;
+    if (!adminAllowed) return;
     const form = event.currentTarget;
     const button = form.querySelector('button');
     if (button.disabled) return;
     const id = document.getElementById('admin-new-id').value.trim();
     if (!id) return;
     const email = convertIdToEmail(id);
+    if (testMode) {
+        if (members.some(member => member.data().email?.toLowerCase() === email.toLowerCase())) {
+            adminMessage.textContent = '같은 이메일의 테스트 회원이 이미 있어요.';
+            return;
+        }
+        saveAdminTestMembers({ ...readAdminTestMembers(), [`test-${crypto.randomUUID()}`]: { userId: id, email } });
+        refreshAdminMemberList();
+        form.reset();
+        adminMessage.textContent = '이 브라우저에 테스트 회원을 추가했어요.';
+        return;
+    }
     const password = 'Su!-' + Array.from(crypto.getRandomValues(new Uint8Array(8)), byte =>
         byte.toString(16).padStart(2, '0')).join('');
     const uid = currentUserUid;
@@ -2549,6 +3074,11 @@ function setSettingsFormBusy(form, busy) {
     for (const control of form.elements) control.disabled = busy;
 }
 
+function isVariantJub(entry) {
+    return Boolean(entry?.originalEng && entry.eng &&
+        normalizeExpressionSearch(entry.originalEng) !== normalizeExpressionSearch(entry.eng));
+}
+
 function progressAfterReset(data, options) {
     const next = { ...data };
     const home = { ...data.stackUpHome };
@@ -2559,8 +3089,12 @@ function progressAfterReset(data, options) {
     if (options.has('achievement')) {
         next.cardStats = {};
         delete home.memory;
+        home.recordingRatingsResetAt = new Date(simulatedNow()).toISOString();
     }
-    if (options.has('jubs')) next.jubs = [];
+    if (options.has('jubs') || options.has('variants')) {
+        next.jubs = (Array.isArray(data.jubs) ? data.jubs : [])
+            .filter(entry => !options.has(isVariantJub(entry) ? 'variants' : 'jubs'));
+    }
     if (options.has('memos')) next.cardMemos = {};
     if (options.has('rounds') || options.has('achievement')) next.stackUpHome = home;
     return next;
@@ -2837,6 +3371,7 @@ expressionSearchMore.addEventListener('click', () => {
                     const profile = await userDocument(user.uid).get({ source: 'server' });
                     if (auth.currentUser?.uid !== user.uid) return;
                     setFirstPasswordChange(profile.data()?.passwordChanged === false);
+                    if (profile.exists && !testMode) void profile.ref.set({ lastLoginAt: new Date().toISOString() }, { merge: true }).catch(() => {});
                 } catch (error) {
                     if (auth.currentUser?.uid !== user.uid) return;
                     alert('계정 상태를 확인하지 못했어요. 인터넷에 연결한 뒤 다시 로그인해 주세요.');
@@ -2871,6 +3406,10 @@ expressionSearchMore.addEventListener('click', () => {
 
             } else {
                 currentUserUid = null;
+                missionPromptOwner = '';
+                promptedMissionDate = '';
+                shownMissionDay = '';
+                if (missionDayDialog.open) missionDayDialog.close();
                 setFirstPasswordChange(false);
                 if (passwordDialog.open) passwordDialog.close();
                 headerActions.hidden = true;
@@ -3144,16 +3683,18 @@ expressionSearchMore.addEventListener('click', () => {
 
     function updateMyPageStatisticsUI() {
         const chapters = Object.keys(studyCatalog).sort();
-        function statsRow(title, cards, start, filter, isJub = false) {
+        function cardProgress(cards) {
+            const counts = statsFor(cards);
+            const reviewed = Object.values(counts).reduce((sum, count) => sum + count, 0);
+            const total = new Set(cards.map(cardKey)).size;
+            return { counts, reviewed, total, percent: total ? Math.round(reviewed / total * 100) : 0 };
+        }
+        function statsRow(title, { counts, total, reviewed, percent }, start, filter, isJub = false) {
             const container = element('article', 'chapter-stat-item' + (isJub ? ' chapter-stat-jubs' : ''));
             const heading = element('h4');
             heading.append(missionButton(title, 'ch-title-row', start));
             const row = element('div', 'ch-main-row');
             const rate = missionButton('', 'ch-rate-box', start);
-            const counts = statsFor(cards);
-            const total = new Set(cards.map(cardKey)).size;
-            const reviewed = Object.values(counts).reduce((sum, count) => sum + count, 0);
-            const percent = total ? Math.round(reviewed / total * 100) : 0;
             rate.append(element('strong', 'rate-val', percent + '%'), element('span', 'rate-count', `${reviewed} / ${total}`));
             rate.setAttribute('aria-label', `${title} 전체 연습 · 평가 완료 ${reviewed}/${total}장 (${percent}%)`);
             rate.disabled = total === 0;
@@ -3173,12 +3714,28 @@ expressionSearchMore.addEventListener('click', () => {
         }
         const jubs = makeJubCards([...new Set(savedJubs.map(jub => jub.ch))]);
         const cards = [...chapters.flatMap(wk => makeChapterCards(wk)), ...jubs];
+        const overall = cardProgress(cards);
+        const { penalties, completed, totalMissions, jubs: originals, variants, memos } =
+            learningRecordSummary(missionState, savedJubs, cardMemos, simulatedNow());
+        const missionPercent = totalMissions ? Math.round(completed / totalMissions * 100) : 0;
+        const metrics = [
+            ['⚠️ 패널티', `${penalties}회`, 'my-learning-penalties'],
+            ['🎯 미션 완료', `${completed}/${totalMissions}일 (${missionPercent}%)`, 'my-learning-missions'],
+            ['🧺 줍줍', `${originals}문장`],
+            ['✏️ 변형', `${variants}문장`],
+            ['📝 메모', `${memos}개`]
+        ];
+        document.getElementById('my-learning-summary').replaceChildren(...metrics.map(([label, value, className]) => {
+            const metric = element('div', className);
+            metric.append(element('dt', '', label), element('dd', '', value));
+            return metric;
+        }));
         document.getElementById('overall-stats').replaceChildren(
-            statsRow('전체 문장 (줍줍 포함)', cards, () => startGlobalQuizByStatus(), startGlobalQuizByStatus)
+            statsRow('전체 문장 (줍줍 포함)', overall, () => startGlobalQuizByStatus(), startGlobalQuizByStatus)
         );
         document.getElementById('chapter-stats-list').replaceChildren(
-            statsRow('🧺 줍줍문장 모음', jubs, startDirectJubJubQuiz, startJubJubQuizByStatus, true),
-            ...chapters.map(wk => statsRow('Chapter ' + wk, makeChapterCards(wk), () => startDirectChapterQuiz(wk),
+            statsRow('🧺 줍줍문장 모음', cardProgress(jubs), startDirectJubJubQuiz, startJubJubQuizByStatus, true),
+            ...chapters.map(wk => statsRow('Chapter ' + wk, cardProgress(makeChapterCards(wk)), () => startDirectChapterQuiz(wk),
                 status => startChapterQuizByStatus(wk, status)))
         );
     }
@@ -3209,10 +3766,20 @@ expressionSearchMore.addEventListener('click', () => {
 
     function toggleSidebar() {
         if (document.body.classList.contains('mission-study')) return;
-        sidebar.style.display = (sidebar.style.display === 'block') ? 'none' : 'block'; 
-        sidebar.classList.toggle('open');
+        const open = sidebar.style.display !== 'block';
+        updateSidebarTop();
+        sidebar.style.display = open ? 'block' : 'none';
+        sidebar.classList.toggle('open', open);
     }
     
+    function updateSidebarTop() {
+        const top = practiceBarSection.getBoundingClientRect().top;
+        sidebar.style.setProperty('--study-sidebar-top', `${Math.max(0, top)}px`);
+    }
+    window.addEventListener('resize', () => {
+        if (sidebar.classList.contains('open')) updateSidebarTop();
+    });
+
     let studyDisplayBeforeMission = null;
 
     function setStudyDisplay(korean, hideDetails) {
@@ -4168,7 +4735,8 @@ function navigateQuiz(dir, isAuto = false) {
                     void completeJubReview();
                     return;
                 }
-                showMissionResult(dailyReview.practiceOnly ? '오늘 누적 복습을 다시 완료했어요.' : '오늘 누적 복습을 완료했어요.');
+                showMissionResult(dailyReview.makeup ? '지난 미션의 누적 복습을 완료했어요.'
+                    : dailyReview.practiceOnly ? '오늘 누적 복습을 다시 완료했어요.' : '오늘 누적 복습을 완료했어요.');
                 return;
             }
         }
@@ -4576,6 +5144,7 @@ function navigateQuiz(dir, isAuto = false) {
     }
 
     function playPart(start, end) {
+        if (activeCapture && studySession?.mission) return;
         clearTimeout(window.shadowTimer);
         if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) { stopAll(); return; }
 

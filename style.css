@@ -599,7 +599,6 @@ body.stack-home .scroll-area { padding: 24px 0; }
 #entry-screen { height: auto; align-items: stretch; justify-content: flex-start; gap: 28px; }
 #entry-screen h2 { margin: 0; font-size: clamp(21px, 4vw, 28px); font-weight: 800; }
 .home-section-header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 14px; }
-#today-date { color: #50617a; font-size: 13px; font-weight: 700; }
 .home-missions { display: grid; grid-template-columns: 1fr; gap: 12px; }
 .home-mission, .mission-empty, .tracker-chapter {
     background: #fff; border: 1px solid #e3e8ef; border-radius: 18px; box-shadow: 0 4px 14px #172c4810;
@@ -615,6 +614,13 @@ body.stack-home .scroll-area { padding: 24px 0; }
 .home-mission-kicker { color: #28723b; font-size: clamp(12px, 2.5vw, 14px); font-weight: 800; }
 .home-mission-detail { color: #52647b; font-size: 12px; font-weight: 700; }
 .home-mission-review-count { color: #354c6b; font-size: 13px; font-weight: 750; }
+.home-review-mission { cursor: default; }
+.home-review-mission button.home-mission-state { border: 0; cursor: pointer; }
+.home-review-mission button:disabled { cursor: default; opacity: .6; }
+.home-review-reset {
+    padding: 2px 1px; border: 0; background: none; color: #195a9d;
+    font: inherit; white-space: nowrap; cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
+}
 .home-mission-time { color: #657185; font-size: 12px; font-weight: 700; }
 .home-mission-state {
     display: inline-flex; align-items: center; justify-content: center; gap: 5px;
@@ -669,6 +675,14 @@ body.stack-home .scroll-area { padding: 24px 0; }
 }
 .mission-calendar-grid .today .calendar-date-number { background: #edf3ff; font-weight: 800; }
 .calendar-date-number.certified { border-color: #1557bc; color: #1557bc; font-weight: 800; }
+.mission-calendar-grid button.calendar-date-number { cursor: pointer; background: none; color: inherit; padding: 0; }
+.mission-calendar-grid button.calendar-date-number:hover { background: #edf3ff; }
+.mission-calendar-grid button.calendar-date-number.certified { color: #1557bc; }
+.calendar-date-number.cert-makeup { position: relative; font-weight: 800; }
+.calendar-date-number.cert-makeup::after {
+    content: '△'; position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -55%);
+    color: #955600; opacity: .68; font-size: 33px; line-height: 1; pointer-events: none;
+}
 .tracker-help { margin: 12px 0 15px; padding: 13px 15px; border-radius: 12px; color: #1648ac; background: #eaf1ff; font-weight: 700; }
 #tracker-chapters { display: grid; gap: 14px; }
 .tracker-chapter { padding: 16px; }
@@ -727,7 +741,9 @@ body.mission-study #sidebar, body.mission-study #study-menu-toggle { display: no
 }
 .cert-legend .complete { color: #1557bc; }
 .cert-legend .missed { color: #b4263a; }
-.cert-legend { margin: 5px 0 0; display: flex; justify-content: center; gap: 12px; font-size: 12px; }
+.cert-legend .makeup { color: #955600; }
+.cert-legend { margin: 5px 0 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 12px; font-size: 12px; }
+#mission-back-today[hidden] { display: none; }
 .tracker-part { position: relative; isolation: isolate; overflow: hidden; gap: 5px; min-height: 104px; }
 .tracker-part .tracker-stamp {
     position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); z-index: -1;
@@ -794,7 +810,11 @@ body.mission-study #sidebar, body.mission-study #study-menu-toggle { display: no
     padding: 12px; margin-top: 4px; background: #eaf2ff; border: 1px solid #cfdef5; border-radius: 10px;
 }
 .review-interval-guide strong { color: #204982; font-size: 14px; }
-.review-interval-guide ul { margin: 7px 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.7; }
+.review-interval-table { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 13px; line-height: 1.35; }
+.review-interval-table th, .review-interval-table td { padding: 4px 5px; text-align: center; }
+.review-interval-table thead th { color: #204982; background: #dce9fc; }
+.review-interval-table tbody tr + tr { border-top: 1px solid #cfdef5; }
+.review-interval-table td { white-space: nowrap; }
 
 /* Compact header and Korean time */
 body .main-content { padding-top: 0 !important; }
@@ -893,6 +913,7 @@ body.stack-home .scroll-area { padding-top: 16px; }
 .review-retention-options { min-width: 0; margin: 0; padding: 0; border: 0; }
 .review-retention-options legend { margin-bottom: 6px; font-size: 14px; font-weight: 700; }
 .review-retention-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.review-retention-percentages { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .review-retention-buttons label { position: relative; cursor: pointer; }
 .review-retention-buttons input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .review-retention-buttons label span {
@@ -1429,6 +1450,15 @@ dialog.mypage-dialog form > * { flex-shrink: 0; }
 .expression-search-korean { color: #465b76; font-size: 14px; }
 #expression-search-more { justify-self: center; }
 .mypage-overall { border: 2px solid #353a3f; }
+.my-learning-summary { display: flex; flex-wrap: wrap; gap: 7px; margin: 0 0 12px; }
+.my-learning-summary > div {
+    display: flex; align-items: baseline; gap: 5px; padding: 5px 8px;
+    border-radius: 8px; background: #f1f3f5; color: #354c6b; font-size: 13px;
+}
+.my-learning-summary dd { margin: 0; font-weight: 800; white-space: nowrap; }
+.my-learning-summary .my-learning-penalties { color: #b22525; }
+.my-learning-summary .my-learning-missions { color: #237837; }
+.my-learning-summary .my-learning-rate { flex-basis: 100%; flex-wrap: wrap; background: #e4edfc; color: #19559f; }
 #mission-day-dialog .study-action { border: 0; box-shadow: none; }
 #mission-day-title:focus { outline: 0; }
 #mission-day-dialog .study-action:focus-visible { outline: 0; background: #dce8f7; color: #21446e; }
@@ -1502,18 +1532,67 @@ body:is(.mission-study, .mission-quiz, .tracker-study, :has(#quiz-play-area[styl
 
 .quiz-status-badge[data-status="미평가"] { background: #e9ecef; color: #495057; }
 
-.review-limit-recommendation { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 8px 12px; border-radius: 10px; color: #254b82; background: #eaf2ff; font-size: 13px; }
-.review-limit-recommendation p { margin: 0; }
-
 .review-backlog-options { display: flex; flex-wrap: wrap; gap: 6px; }
 
 .review-backlog-content { display: grid; gap: 10px; padding: 18px; }
 .review-backlog-content > button { justify-self: end; }
-#member-admin { width: min(calc(100% - 24px), 960px); max-height: min(88dvh, 850px); background: #fff; }
+#member-admin { width: 100%; max-width: none; height: 100dvh; max-height: none; padding: 17px clamp(12px, 4vw, 24px); margin: 0; border: 0; border-radius: 0; background: #f3f5f8; }
+#member-admin .admin-page-inner { max-width: 560px; margin: auto; padding: clamp(14px, 4vw, 24px); background: #fff; border-radius: 20px; box-shadow: 0 4px 18px #0000000a; }
+#member-admin .admin-page-inner > .admin-heading { margin-bottom: 20px; }
+#member-admin .admin-heading h2 { font-size: clamp(17px, 4vw, 21px); }
+#member-admin .admin-heading button { flex-shrink: 0; }
+#member-admin .admin-page-inner > .admin-heading button { background: #f1f3f5; color: #495057; border: 0; }
 #admin-create-panel { padding: 0; overflow: hidden; }
-#admin-create-panel summary { display: block; padding: 14px; text-align: center; cursor: pointer; color: #1d4ed8; font-weight: 800; background: #edf4ff; }
+#admin-create-panel summary { display: block; padding: 14px; text-align: center; cursor: pointer; color: #1d4ed8; font-weight: 800; background: #eef4ff; }
 #admin-create-panel form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; }
 #admin-create-panel label { margin: 0; }
 #member-admin .admin-task[aria-label="기존 회원"] { padding-inline: 0; border: 0; background: transparent; }
-#member-admin .admin-member { margin-top: 10px; padding: 14px; border: 0; border-radius: 12px; background: #f0f3f6; }
+#member-admin .admin-member { display: grid; grid-template-columns: minmax(0, 1fr) clamp(64px, 15vw, 90px); align-items: center; gap: 8px 12px; margin-top: 20px; padding: 14px 16px; border: 0; border-radius: 12px; background: #f1f3f5; }
+#admin-members .admin-member:first-child { margin-top: 8px; }
+.admin-member-detail { min-width: 0; }
+.admin-member-identity { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+.admin-member-icon { display: inline-grid; position: relative; place-items: center; flex: 0 0 18px; width: 18px; height: 18px; border-radius: 50%; background: #339af0; color: transparent; }
+.admin-member-icon::before, .admin-member-icon::after { content: ''; position: absolute; background: #fff; }
+.admin-member-icon::before { top: 4px; width: 5px; height: 5px; border-radius: 50%; }
+.admin-member-icon::after { top: 10px; width: 10px; height: 5px; border-radius: 50%; }
+.admin-member-actions { display: grid; gap: 6px; }
+.admin-member-actions button { padding-inline: 3px; }
+.admin-list-extra { margin-top: 12px; color: #526278; font-size: 13px; }
+.admin-last-login { display: inline-block; margin-top: 4px; padding: 2px 6px; border-radius: 6px; background: #e2e8f0; color: #475569; font-size: 12px; font-weight: 600; }
 .admin-member-metrics { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; color: #243c60; font-size: 14px; font-weight: 700; }
+.admin-penalties { color: #bd2626; }
+.admin-learning { color: #1d4ed8; }
+.admin-missions { color: #237837; }
+.admin-list-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+#member-admin .admin-list-tools input { flex: 1 1 140px; }
+#member-admin .admin-reset-all { border-color: #e03131; background: #e03131; color: #fff; }
+#member-admin .admin-reset-member { border: 0; background: #f59f00; color: #fff; }
+#member-admin .admin-delete-member { border: 0; background: #fa5252; color: #fff; }
+#member-admin .admin-delete-member:disabled { opacity: .55; }
+
+body.hide-details #main-study-container .study-context-memo { display: none; }
+#sidebar { position: fixed; inset: var(--study-sidebar-top, 85px) auto env(safe-area-inset-bottom) 0;
+    height: auto !important; margin-top: 0 !important; top: var(--study-sidebar-top, 85px) !important;
+    padding-top: 8px !important; max-width: 85vw; z-index: 98 !important;
+    box-shadow: 4px 8px 18px #1d293b26; }
+.mission-record-controls { position: sticky; top: 0; z-index: 3; padding: 5px 0; background: var(--bg); }
+.recording-card-rating.status-choice-grp { justify-content: flex-end; gap: 4px; margin: 5px 0 12px; }
+
+
+/* Keep the study toolbar on the same inner width as the cards. */
+.main-content #practice-bar-section .full-width-container {
+    width: min(90%, 860px); max-width: none; margin-inline: auto; padding-inline: 0;
+}
+#practice-bar-section .practice-bar-stacked { flex-wrap: wrap; }
+.home-mission-state.resume { background: #fff0cb; color: #764218; }
+.mission-record-controls .mission-record-toggle[data-phase="start"] { background: #b5e4d0; color: #234936; border-color: #9acdb8; }
+.mission-record-controls .mission-record-toggle[data-phase="stop"] { background: #e25b4a; color: #231817; border-color: #c14738; }
+.mission-record-controls .mission-record-toggle[data-phase="complete"] { background: #a9c8f0; color: #183451; border-color: #86aedb; }
+.recording-card-rating .status-badge-btn { flex: 0 0 auto; width: auto; min-width: 34px; min-height: 32px; height: auto; font-size: 15px; padding: 4px 8px; border-radius: 6px; }
+
+.admin-reset-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 10px; }
+#member-admin .admin-member-name { display: flex; align-items: center; gap: 8px; margin: 0; font-size: inherit; }
+#member-admin .admin-member-name input { width: 18px; height: 18px; accent-color: #2764ad; }
+#admin-reset-dialog .admin-reset-danger { background: #f59f00; color: #322100; }
+#admin-reset-dialog { width: min(360px, calc(100vw - 28px)); border-radius: 20px; }
+#admin-reset-dialog .reset-options small { display: none; }
