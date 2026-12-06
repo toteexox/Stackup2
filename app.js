@@ -123,6 +123,7 @@ async function transactProgress(uid, build) {
 /* mission-recordings.js */
 const missionRecordings = new Map();
 let missionRecordingDatabase;
+let initialMissionRecordings;
 
 function openMissionRecordingDatabase() {
     missionRecordingDatabase ||= new Promise((resolve, reject) => {
@@ -309,18 +310,22 @@ function clearMissionState() {
     dailyReview = null;
 }
 
-async function updateMissionState(makePatch) {
+async function updateMissionState(makePatch, { refreshHome = true } = {}) {
     if (!progressReady || !currentUserUid) throw new Error('회원 기록을 불러오는 중이에요.');
     const uid = currentUserUid;
-    const result = await transactProgress(uid, data => {
-        const state = data.stackUpHome || {};
-        const patch = makePatch(state, data);
+    const result = await transactProgress(uid, document => {
+        const data = withSharedJubProgress(document);
+        const oldState = data.stackUpHome || {};
+        const promotion = promotePracticeReviews(oldState);
+        const state = promotion ? mergeMissionMaps(oldState, promotion) : oldState;
+        const change = makePatch(state, data);
+        const patch = promotion ? mergeMissionMaps({ stackUpHome: promotion }, change || {}) : change;
         return { patch, value: { state, patch } };
     });
     if (uid !== currentUserUid) throw new Error('로그인 정보가 바뀌었어요.');
     missionState = mergeMissionMaps(result.state, result.patch?.stackUpHome || {});
     if (result.patch?.cardStats) Object.assign(cardStats, result.patch.cardStats);
-    renderStackUpHome();
+    if (refreshHome) renderStackUpHome();
     return missionState;
 }
 
@@ -481,13 +486,17 @@ function cacheHomePreview(date) {
             [...node.childNodes].map(snapshot)];
     }
     try {
-        sessionStorage.setItem(HOME_PREVIEW_KEY, JSON.stringify({
+        localStorage.setItem(HOME_PREVIEW_KEY, JSON.stringify({
             uid: currentUserUid, date,
             sections: HOME_PREVIEW_SECTIONS.map(id => [...document.getElementById(id).childNodes].map(snapshot))
         }));
     } catch {
-        // The home screen still works when session storage is unavailable.
+        // The home screen still works when local storage is unavailable.
     }
+}
+
+function clearHomePreview() {
+    try { localStorage.removeItem(HOME_PREVIEW_KEY); } catch { /* Local storage is optional. */ }
 }
 
 function readHomePreview(uid) {
@@ -505,7 +514,7 @@ function readHomePreview(uid) {
         return node;
     }
     try {
-        const cached = JSON.parse(sessionStorage.getItem(HOME_PREVIEW_KEY));
+        const cached = JSON.parse(localStorage.getItem(HOME_PREVIEW_KEY));
         if (cached?.uid !== uid || cached.date !== kstDay() || cached.sections.length !== HOME_PREVIEW_SECTIONS.length) return null;
         return cached.sections.map(section => section.map(restore));
     } catch {
@@ -633,27 +642,7 @@ function renderStackUpHome() {
     if (progressReady && jubMission.disabled) jubMission.title = '포도 1송이부터 참여할 수 있어요.';
     if (!mission?.makeup) board.append(jubMission);
 
-    const audio = document.getElementById('home-mission-audio');
-    const recordingDate = mission?.makeup || missionRecordings.has(date) ? date
-        : previous && missionRecordings.has(previous.date) ? previous.date : date;
-    const clip = missionRecordings.get(recordingDate);
-    const recordingMission = missionForDay(recordingDate);
-    const recordingDay = missionState.days?.[recordingDate];
-    audio.hidden = !clip;
-    audio.replaceChildren();
-    if (clip) {
-        const image = recordingMission && missionCompletionTimes(recordingDate, recordingDay).every(Boolean)
-            ? (clip.certificationImage ||= makeCertificationImage(recordingMission, recordingDay)) : null;
-        const share = missionButton('공유하기', 'study-action mission-share-button', () => {
-            if (image) return shareCertification(clip, image);
-            return shareRecordingFile(clip, document.getElementById('home-mission-notice'));
-        });
-        share.setAttribute('aria-label', image ? '인증 이미지와 녹음 공유하기' : '오늘 녹음 공유하기');
-        const icon = element('span', 'mission-share-icon', '↑');
-        icon.setAttribute('aria-hidden', 'true');
-        share.prepend(icon);
-        audio.append(share, missionButton('음성 파일 저장', 'study-action', () => downloadMissionFile(clip)));
-    }
+    renderHomeMissionRecording();
 
     tracker.replaceChildren();
     const chapters = [...new Set([...SCHEDULE.values()].map(item => item.chapter))];
@@ -690,6 +679,33 @@ function renderStackUpHome() {
     }
     if (missionCalendar.open) renderMissionCalendar();
     if (progressReady && currentUserUid && !testMode && !mission?.makeup && date === today) cacheHomePreview(today);
+}
+
+function renderHomeMissionRecording() {
+    const previous = previousGraceMission();
+    const mission = displayedHomeMission();
+    const date = mission?.date || kstDay();
+    const audio = document.getElementById('home-mission-audio');
+    const recordingDate = mission?.makeup || missionRecordings.has(date) ? date
+        : previous && missionRecordings.has(previous.date) ? previous.date : date;
+    const clip = missionRecordings.get(recordingDate);
+    const recordingMission = missionForDay(recordingDate);
+    const recordingDay = missionState.days?.[recordingDate];
+    audio.hidden = !clip;
+    audio.replaceChildren();
+    if (clip) {
+        const image = recordingMission && missionCompletionTimes(recordingDate, recordingDay).every(Boolean)
+            ? (clip.certificationImage ||= makeCertificationImage(recordingMission, recordingDay)) : null;
+        const share = missionButton('공유하기', 'study-action mission-share-button', () => {
+            if (image) return shareCertification(clip, image);
+            return shareRecordingFile(clip, document.getElementById('home-mission-notice'));
+        });
+        share.setAttribute('aria-label', image ? '인증 이미지와 녹음 공유하기' : '오늘 녹음 공유하기');
+        const icon = element('span', 'mission-share-icon', '↑');
+        icon.setAttribute('aria-hidden', 'true');
+        share.prepend(icon);
+        audio.append(share, missionButton('음성 파일 저장', 'study-action', () => downloadMissionFile(clip)));
+    }
 }
 
 function renderMissionCalendar() {
@@ -846,9 +862,24 @@ function attachStudyTools(chapter, part) {
                 const now = simulatedNow();
                 if (!canRunMission(mission.date, mission.makeup, now)) throw new Error('이 날짜의 미션을 다시 열어 주세요.');
                 if (mission.makeup && previous?.recordedAt) return null;
+                const effectiveMemory = reviewMemoryForDate(state, kstDay(now));
+                const currentRatings = Object.fromEntries(Object.entries(ratings).filter(([key]) =>
+                    (effectiveMemory[key]?.last_review ?? -Infinity) <= now &&
+                    (state.practiceReviews?.[key]?.memory.last_review ?? -Infinity) <= now));
+                const memory = seedRecordingMemory({ ...state, memory: effectiveMemory }, mission.date, currentRatings, now);
+                if (!previous?.recordedAt && window.StackUpFsrs) {
+                    const retention = getReviewSettings(state.reviewSettings).retention / 100;
+                    for (const [key, status] of Object.entries(currentRatings)) {
+                        if (effectiveMemory[key]) memory[key] = StackUpFsrs.rate(effectiveMemory[key], status, now, retention);
+                    }
+                }
+                const cleared = Object.fromEntries(Object.keys(memory).filter(key => state.practiceReviews?.[key]).map(key => [key, null]));
                 return {
-                    cardStats: ratings,
-                    stackUpHome: { memory: seedRecordingMemory(state, mission.date, ratings, now), days: { [mission.date]: {
+                    ...(Object.keys(currentRatings).length && { cardStats: currentRatings }),
+                    stackUpHome: {
+                        ...(Object.keys(memory).length && { memory }),
+                        ...(Object.keys(cleared).length && { practiceReviews: cleared }),
+                        days: { [mission.date]: {
                         recordedAt: previous?.recordedAt || new Date(now).toISOString(),
                         recordingRetention: previous?.recordingRetention || getReviewSettings(state.reviewSettings).retention,
                         recordingRatings: ratings
@@ -945,7 +976,7 @@ function syncProgressRecorder() {
     toggle.dataset.phase = reviewPhase ? 'complete' : running || capture?.stopping ? 'stop' : 'start';
     toggle.textContent = reviewPhase ? '✅ 미션완료' : running ? '⏹️녹음중지'
         : capture?.stopping ? '녹음 저장 중…' : capture ? '마이크 준비 중…' : '🎙️녹음시작';
-    toggle.disabled = Boolean(studySession.completing || (capture && !running));
+    toggle.disabled = Boolean(initialMissionRecordings || studySession.completing || (capture && !running));
     document.getElementById('progress-record-back').disabled = studySession.completing;
     document.getElementById('mission-record-hint').hidden = Boolean(capture || hasRecording);
 }
@@ -953,7 +984,7 @@ function syncProgressRecorder() {
 function startProgressRecording() {
     const session = studySession;
     const mission = session?.mission;
-    if (!mission || session.completing || activeCapture) return;
+    if (!mission || initialMissionRecordings || session.completing || activeCapture) return;
     expireMissionRecordings();
     const uid = currentUserUid;
     const start = () => {
@@ -963,6 +994,17 @@ function startProgressRecording() {
     };
     if (missionRecordings.has(mission.date)) confirmRecordingOverwrite(start);
     else start();
+}
+
+function missionRecordingFileName(mission, extension, memberId, user) {
+    const account = user?.email?.split('@')[0] || '';
+    const fallbackName = account.slice(0, 1).toUpperCase() + account.slice(1);
+    const name = (memberId?.trim().split('@')[0] || user?.displayName?.trim() || fallbackName)
+        .normalize('NFC').replace(/[^\p{L}\p{M}\p{N}._-]+/gu, '-')
+        .replace(/^[._-]+|[._-]+$/g, '').slice(0, 64) || '회원';
+    const date = mission.date.slice(2).replaceAll('-', '');
+    const part = mission.label.replaceAll(' ', '-');
+    return `SU_${name}_${date}_CH${mission.chapter}_${part}.${extension}`;
 }
 
 function beginProgressRecording(session, uid) {
@@ -979,8 +1021,8 @@ function beginProgressRecording(session, uid) {
             const type = blob.type.split(';')[0];
             const extension = ({'audio/mp4':'m4a', 'video/mp4':'m4a', 'audio/webm':'webm', 'video/webm':'webm',
                 'audio/ogg':'ogg', 'audio/wav':'wav', 'audio/aac':'aac', 'audio/mpeg':'mp3'})[type] || 'bin';
-            const file = new File([blob], 'StackUp_' + mission.date + '_CH' + mission.chapter + '_' +
-                mission.label.replaceAll(' ', '-') + '.' + extension, { type: type || 'application/octet-stream' });
+            const name = missionRecordingFileName(mission, extension, currentMemberId, auth.currentUser);
+            const file = new File([blob], name, { type: type || 'application/octet-stream' });
             session.finishedRecording = true;
             session.recordingSaved = storeMissionRecording(mission.date, file,
                 missionDeadline(mission.makeup ? kstDay() : mission.date));
@@ -1231,8 +1273,15 @@ function reviewSettingsPatch(state, ratings, change, date) {
     const retentionChanged = settings.retention !== previousSettings.retention;
     const inputs = date ? scheduledReviewInputs(date, source, state) : { memory: state.memory || {}, cards: source };
     if (retentionChanged) {
-        const rescheduled = rescheduleReviewMemory(inputs.memory, settings.retention);
+        const baseline = date ? scheduledReviewInputs(date, source, { ...state, practiceReviews: {} }).memory : state.memory || {};
+        const rescheduled = rescheduleReviewMemory(baseline, settings.retention);
         if (Object.keys(rescheduled).length) home.memory = rescheduled;
+        const staged = Object.entries(state.practiceReviews || {}).filter(([, practice]) => practice);
+        const rescheduledPractice = rescheduleReviewMemory(
+            Object.fromEntries(staged.map(([key, practice]) => [key, practice.memory])), settings.retention);
+        const practiceUpdates = staged.filter(([key]) => rescheduledPractice[key])
+            .map(([key, practice]) => [key, { ...practice, memory: rescheduledPractice[key] }]);
+        if (practiceUpdates.length) home.practiceReviews = Object.fromEntries(practiceUpdates);
     }
 
     if (!date || !canRunMission(date) || date <= FIRST_MISSION) return { stackUpHome: home };
@@ -1243,10 +1292,13 @@ function reviewSettingsPatch(state, ratings, change, date) {
     const useAll = Boolean(change.all || (review?.all && change.limit == null));
     if (review?.keys && review.settings?.limit === settings.limit && review.settings?.retention === settings.retention &&
         !useAll && !review.all && !staleFirstReview) return { stackUpHome: home };
-    const memory = { ...inputs.memory, ...home.memory };
+    const memory = reviewMemoryForDate({
+        memory: { ...inputs.memory, ...home.memory },
+        practiceReviews: { ...state.practiceReviews, ...home.practiceReviews }
+    }, date);
     const done = new Set((review?.keys || []).filter(key => source.has(key) && review.done?.[key]));
     const extra = chooseReviewKeys(new Map([...inputs.cards].filter(([key]) => !done.has(key))),
-        memory, date, ratings, useAll ? Infinity : Math.max(0, settings.limit - done.size));
+        memory, date, reviewRatingsForDate(state, ratings, date), useAll ? Infinity : Math.max(0, settings.limit - done.size));
     const keys = [...done, ...shuffleJubPuzzle(extra.keys)];
     home.days = { [date]: { review: {
         ...(staleFirstReview && review?.completedAt ? { completedAt: null } : {}),
@@ -1350,8 +1402,39 @@ function seedRecordingMemory(state, date, ratings, time, savedRetention) {
             : [[key, StackUpFsrs.rate(null, status, reviewedAt, retention)]]));
 }
 
-function scheduledReviewInputs(date, cards, state) {
+function reviewMemoryForDate(state, date) {
     const memory = { ...state.memory };
+    for (const [key, practice] of Object.entries(state.practiceReviews || {})) {
+        if (practice && practice.effectiveDay <= date &&
+            practice.memory.last_review >= (memory[key]?.last_review ?? -Infinity)) {
+            memory[key] = practice.memory;
+        }
+    }
+    return memory;
+}
+
+function reviewRatingsForDate(state, ratings, date) {
+    const eligible = { ...ratings };
+    for (const [key, practice] of Object.entries(state.practiceReviews || {})) {
+        if (practice && practice.effectiveDay > date) eligible[key] = practice.priorStatus;
+    }
+    return eligible;
+}
+
+function promotePracticeReviews(state) {
+    // Keep yesterday's list consistent until its Korean-time grace period ends.
+    const date = kstDay(simulatedNow() - MISSION_GRACE_MS);
+    const finished = Object.entries(state.practiceReviews || {}).filter(([, entry]) => entry && entry.effectiveDay <= date);
+    if (!finished.length) return null;
+    const memory = reviewMemoryForDate(state, date);
+    return {
+        memory: Object.fromEntries(finished.map(([key]) => [key, memory[key]])),
+        practiceReviews: Object.fromEntries(finished.map(([key]) => [key, null]))
+    };
+}
+
+function scheduledReviewInputs(date, cards, state) {
+    const memory = reviewMemoryForDate(state, date);
     const waitingForRating = new Set();
     for (const mission of SCHEDULE.values()) {
         if (mission.date >= date) break;
@@ -1395,7 +1478,8 @@ function cumulativeReviewPlan(date, sourceCards, state = missionState, ratings =
     }
     const selected = new Set(available);
     const remaining = new Map([...cards].filter(([key]) => !selected.has(key)));
-    const extra = chooseReviewKeys(remaining, memory, makeup ? kstDay() : date, ratings,
+    const reviewDate = makeup ? kstDay() : date;
+    const extra = chooseReviewKeys(remaining, memory, reviewDate, reviewRatingsForDate(state, ratings, reviewDate),
         refresh ? Math.max(0, settings.limit - available.length) : 0);
     const candidateCount = available.length + extra.candidateCount;
     return { existing, settings, available, extra, refresh, candidateCount, keys: [...available, ...extra.keys] };
@@ -1497,16 +1581,17 @@ async function scoreDailyReview(session, card, status) {
         }
         const review = previous.days?.[session.date]?.review;
         if (!review || review.completedAt || !review.keys.includes(key) || review.done?.[key]) return null;
-        const memorized = previous.memory?.[key] ||
+        const memorized = reviewMemoryForDate(previous, kstDay(now))[key] ||
             scheduledReviewInputs(session.date, new Map([[key, card]]), previous).memory[key];
         // The test clock can be moved back after a later review has already been saved.
         // Record completion for this date without feeding a negative interval to FSRS.
-        const hasLaterReview = Number.isFinite(memorized?.last_review) && memorized.last_review > now;
+        const hasLaterReview = memorized?.last_review > now || previous.practiceReviews?.[key]?.memory.last_review > now;
         const reviewPatch = { done: { [key]: true }, ratings: { [key]: status } };
         const homePatch = { days: { [session.date]: { review: reviewPatch } } };
         if (!hasLaterReview) {
             const memory = StackUpFsrs.rate(memorized, status, now, getReviewSettings(review.settings, true).retention / 100);
             homePatch.memory = { [key]: memory };
+            if (previous.practiceReviews?.[key]?.memory.last_review <= now) homePatch.practiceReviews = { [key]: null };
         }
         const part = partRoundKey(card);
         const full = fullPartKeys(card);
@@ -1532,13 +1617,19 @@ function jubReviewPlan(date) {
         .filter(card => card.jubReviewDay && card.jubReviewDay <= date)
         .map(card => [cardKey(card), card]));
     const settings = getReviewSettings(missionState.reviewSettings);
-    const memory = missionState.memory || {};
+    const effectiveMemory = reviewMemoryForDate(missionState, date);
+    const effectiveRatings = reviewRatingsForDate(missionState, cardStats, date);
+    const memory = {};
+    const ratings = {};
     const pending = new Map(cards);
-    for (const key of cards.keys()) {
+    for (const [key, card] of cards) {
+        const evaluationKey = cardEvaluationKey(card);
+        memory[key] = effectiveMemory[evaluationKey];
+        ratings[key] = effectiveRatings[evaluationKey];
         if (Number.isFinite(memory[key]?.last_review) && kstDay(memory[key].last_review) === date) pending.delete(key);
     }
     const remaining = Math.max(0, settings.limit - (cards.size - pending.size));
-    const selected = chooseReviewKeys(pending, memory, date, cardStats, remaining);
+    const selected = chooseReviewKeys(pending, memory, date, ratings, remaining);
     const practiceCount = selected.keys.length ? 0 : Math.min(cards.size, settings.limit);
     return { cards, settings, selected, practiceCount };
 }
@@ -1564,12 +1655,21 @@ async function startJubDailyReview(date, button) {
 
 async function scoreJubDailyReview(session, card, status) {
     const key = cardKey(card);
+    const evaluationKey = cardEvaluationKey(card);
     const now = simulatedNow();
     if (!session.practiceOnly) await updateMissionState(previous => {
-        const memorized = previous.memory?.[key];
-        if (Number.isFinite(memorized?.last_review) && kstDay(memorized.last_review) >= session.date) return null;
+        const memorized = reviewMemoryForDate(previous, session.date)[evaluationKey];
+        const practice = previous.practiceReviews?.[evaluationKey];
+        if (practice?.memory.last_review > now ||
+            (Number.isFinite(memorized?.last_review) && kstDay(memorized.last_review) >= session.date)) return null;
         const memory = StackUpFsrs.rate(memorized, status, now, session.settings.retention / 100);
-        return { stackUpHome: { memory: { [key]: memory } } };
+        return {
+            ...(evaluationKey !== key && { cardStats: { [evaluationKey]: status } }),
+            stackUpHome: {
+                memory: { [evaluationKey]: memory },
+                ...(practice && { practiceReviews: { [evaluationKey]: null } })
+            }
+        };
     });
     if (dailyReview !== session) return;
     session.done[key] = true;
@@ -2005,8 +2105,7 @@ document.getElementById('admin-create').addEventListener('submit', async event =
         adminMessage.textContent = '이 브라우저에 테스트 회원을 추가했어요.';
         return;
     }
-    const password = 'Su!-' + Array.from(crypto.getRandomValues(new Uint8Array(8)), byte =>
-        byte.toString(16).padStart(2, '0')).join('');
+    const password = '123456';
     const uid = currentUserUid;
     let secondaryApp;
     let createdUser;
@@ -2638,10 +2737,12 @@ setInterval(() => {
 ;
 /* jub-editor.js */
 const jubEditorDialog = document.getElementById('jub-edit-dialog');
+const jubSaveChoice = document.getElementById('jub-save-choice');
 const jubEditorForm = jubEditorDialog.querySelector('form');
 const jubEnglish = jubEditorForm.elements.english;
 const jubKorean = jubEditorForm.elements.korean;
 const jubIpa = jubEditorForm.elements.ipa;
+const jubGeneratedFields = document.getElementById('jub-generated-fields');
 const jubStatus = document.getElementById('jub-edit-status');
 const jubGenerate = document.getElementById('jub-generate');
 let jubDraft;
@@ -2657,8 +2758,24 @@ function hasJubFromOriginal(chapter, english) {
 
 function openJubEditor(chapter, part, index, sourceButton) {
     const item = partItems(chapter, part)[index];
-    if (!item) return;
-    openJubDraft({ chapter, part, item, original: sentenceText(item), sourceButton });
+    if (!item || !progressReady || !currentUserUid || !sourceButton || sourceButton.disabled || jubSaveChoice.open) return;
+    const original = sentenceText(item);
+    if (!original) return;
+    const uid = currentUserUid;
+    const draft = { chapter, part, item, original, sourceButton };
+    jubSaveChoice.returnValue = '';
+    jubSaveChoice.addEventListener('close', async () => {
+        if (uid !== currentUserUid || !progressReady) return;
+        if (jubSaveChoice.returnValue === 'edit') {
+            openJubDraft(draft);
+        } else if (jubSaveChoice.returnValue === 'save') {
+            const result = await saveJubEntry({ ...draft, quickAdd: true }, original, item.trans || '', item.ipa || '');
+            if (result && uid === currentUserUid) {
+                showAppNotice(result.earnedGrape ? '문장을 담았어요. 포도알 1개를 받았어요! 🍇' : '문장 그대로 줍줍했어요.');
+            }
+        }
+    }, { once: true });
+    jubSaveChoice.showModal();
 }
 
 function openQuizJubEditor(sourceButton) {
@@ -2705,13 +2822,28 @@ function fillJubDraft(draft, existing) {
     draft.generation = null;
     draft.editing = existing || null;
     jubEnglish.value = existing?.eng || draft.original;
-    jubKorean.value = existing?.kor || draft.item?.trans || '';
-    jubIpa.value = existing?.ipa ?? draft.item?.ipa ?? '';
-    draft.generatedFields = [jubKorean.value, jubIpa.value];
+    resetJubGeneratedFields(draft);
     jubStatus.textContent = '';
     jubGenerate.disabled = false;
-    document.getElementById('jub-edit-title').textContent = existing ? '🧺 줍줍 문장 수정' : '🧺 장바구니 담기 (변형)';
+    document.getElementById('jub-edit-title').textContent = existing ? '🧺 줍줍 문장 수정' : '문장 변형하기';
     jubEditorForm.querySelector('[type="submit"]').textContent = existing ? '수정 완료' : '추가';
+}
+
+function resetJubGeneratedFields(draft) {
+    draft.generatedEnglish = null;
+    jubGeneratedFields.hidden = true;
+    for (const field of [jubKorean, jubIpa]) {
+        field.value = '';
+        field.disabled = true;
+    }
+}
+
+function openJubDictionary() {
+    const dialog = document.getElementById('jub-dictionary-dialog');
+    const query = document.getElementById('jub-dictionary-query');
+    query.value = jubEnglish.value.slice(jubEnglish.selectionStart, jubEnglish.selectionEnd).trim();
+    dialog.showModal();
+    query.select();
 }
 
 function jubIconButton(label, action) {
@@ -2762,9 +2894,7 @@ jubEnglish.addEventListener('input', () => {
     jubDraft.generation?.abort();
     jubDraft.generation = null;
     jubGenerate.disabled = false;
-    [jubKorean, jubIpa].forEach((field, index) => {
-        if (field.value === jubDraft.generatedFields[index]) field.value = '';
-    });
+    resetJubGeneratedFields(jubDraft);
     jubStatus.textContent = '';
 });
 
@@ -2930,7 +3060,7 @@ async function makeJubIpa(english) {
 async function generateJubEditorDetails() {
     const draft = jubDraft;
     const english = jubEnglish.value.trim();
-    if (!draft || !english || jubGenerate.disabled) {
+    if (!draft || draft.mutating || !english || jubGenerate.disabled) {
         if (!english) jubEnglish.reportValidity();
         return;
     }
@@ -2948,21 +3078,27 @@ async function generateJubEditorDetails() {
 
     const translated = translation.status === 'fulfilled' ? translation.value : '';
     const ipa = pronunciation.status === 'fulfilled' ? pronunciation.value : '';
-    if (translated) jubKorean.value = translated;
-    if (ipa) jubIpa.value = ipa;
-    draft.generatedFields = [translated, ipa];
+    const saved = draft.editing?.eng.trim() === english ? draft.editing : null;
+    jubKorean.value = translated || jubKorean.value || saved?.kor || '';
+    jubIpa.value = ipa || jubIpa.value || saved?.ipa || '';
+    draft.generatedEnglish = english;
+    jubGeneratedFields.hidden = false;
+    jubKorean.disabled = false;
+    jubIpa.disabled = false;
     jubStatus.textContent = [
-        translated ? '' : '해석을 가져오지 못했어요. 직접 입력해 주세요.',
-        ipa ? '' : '사전에서 확인하지 못한 발음기호는 직접 입력할 수 있어요.'
+        jubKorean.value ? '' : '해석을 가져오지 못했어요. 직접 입력해 주세요.',
+        jubIpa.value ? '' : '사전에서 확인하지 못한 발음기호는 직접 입력할 수 있어요.'
     ].filter(Boolean).join(' ');
     jubGenerate.disabled = false;
 }
 
 async function mutateJubHistory(draft, transform) {
     const uid = currentUserUid;
-    if (!draft || !progressReady || !uid || draft.mutating || (!draft.collectionAction && jubGenerate.disabled)) return null;
+    if (!draft || !progressReady || !uid || draft.mutating) return null;
+    const usesEditor = !draft.collectionAction && !draft.quickAdd;
+    if (usesEditor && jubGenerate.disabled) return null;
     draft.mutating = true;
-    const submit = draft.collectionAction ? draft.sourceButton : jubEditorForm.querySelector('[type="submit"]');
+    const submit = usesEditor ? jubEditorForm.querySelector('[type="submit"]') : draft.sourceButton;
     submit.disabled = true;
     try {
         const addedDay = kstDay();
@@ -2979,7 +3115,7 @@ async function mutateJubHistory(draft, transform) {
         });
         if (uid !== currentUserUid) return null;
         if (result.error) {
-            if (draft.collectionAction) showAppNotice(result.error);
+            if (!usesEditor) showAppNotice(result.error);
             else if (jubDraft === draft) jubStatus.textContent = result.error;
             return null;
         }
@@ -3002,6 +3138,7 @@ async function mutateJubHistory(draft, transform) {
         return result;
     } catch {
         if (draft.collectionAction) showAppNotice('삭제하지 못했어요. 다시 시도해 주세요.');
+        else if (draft.quickAdd) showAppNotice('저장하지 못했어요. 다시 시도해 주세요.');
         else if (jubDraft === draft) jubStatus.textContent = '저장하지 못했어요. 다시 시도해 주세요.';
         return null;
     } finally {
@@ -3013,21 +3150,47 @@ async function mutateJubHistory(draft, transform) {
 async function saveJubEditor(event) {
     event.preventDefault();
     const draft = jubDraft;
-    if (!draft || draft.mutating) return;
+    if (!draft || draft.mutating || jubGenerate.disabled) return;
 
     const english = jubEnglish.value.trim();
+    if ((!draft.editing || isVariantJub(draft.editing)) &&
+        !isVariantJub({ originalEng: draft.original, eng: english })) {
+        jubStatus.textContent = '원문과 다르게 영어 문장을 바꿔 주세요.';
+        jubEnglish.focus();
+        return;
+    }
+    if (draft.generatedEnglish !== english) {
+        jubStatus.textContent = '해석/발음기호 자동 생성 버튼을 먼저 눌러 주세요.';
+        jubGenerate.focus();
+        return;
+    }
     const korean = jubKorean.value.trim();
     if (!english || !korean) {
         jubStatus.textContent = '영어 문장과 한글 뜻을 입력해 주세요.';
         return;
     }
+    const result = await saveJubEntry(draft, english, korean, jubIpa.value.trim());
+    if (!result || jubDraft !== draft || !jubEditorDialog.open) return;
+    if (draft.editing) {
+        fillJubDraft(draft, result.entry);
+        jubStatus.textContent = '수정했어요.';
+    } else {
+        fillJubDraft(draft);
+        const list = document.querySelector('#jub-edit-existing ul');
+        list.scrollTop = 0;
+        list.firstElementChild?.scrollIntoView({ block: 'nearest' });
+        jubStatus.textContent = result.earnedGrape ? '추가했어요. 포도알 1개를 받았어요! 🍇' : '추가했어요.';
+    }
+}
+
+async function saveJubEntry(draft, english, korean, ipa) {
     const { chapter, part, item, original, editing } = draft;
     const originalAudio = english === original && item ? studyCatalog[chapter]?.[part]?.audio : '';
     const keepAudio = Boolean(editing && english === editing.eng && editing.audio);
     const entry = {
         id: editing?.id ?? (crypto.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2)),
         ch: chapter, baseType: part || '', section: PART_LABELS[part] || editing?.section || '',
-        eng: english, kor: korean, ipa: jubIpa.value.trim(), originalEng: original,
+        eng: english, kor: korean, ipa, originalEng: original,
         audio: keepAudio ? editing.audio : originalAudio || '',
         ...(!editing ? { createdAt: new Date().toISOString(), jubReviewDay: kstDay() } : {}),
         start: (keepAudio ? editing.start : originalAudio ? item.start : 0) || 0,
@@ -3045,17 +3208,7 @@ async function saveJubEditor(event) {
         else next.push(entry);
         return { jubs: next, added: editing ? null : entry };
     });
-    if (!result || jubDraft !== draft || !jubEditorDialog.open) return;
-    if (editing) {
-        fillJubDraft(draft, entry);
-        jubStatus.textContent = '수정했어요.';
-    } else {
-        fillJubDraft(draft);
-        const list = document.querySelector('#jub-edit-existing ul');
-        list.scrollTop = 0;
-        list.firstElementChild?.scrollIntoView({ block: 'nearest' });
-        jubStatus.textContent = result.earnedGrape ? '추가했어요. 포도알 1개를 받았어요! 🍇' : '추가했어요.';
-    }
+    return result ? { ...result, entry } : null;
 }
 
 async function deleteJubEntry(entry, draft = jubDraft) {
@@ -3127,6 +3280,34 @@ function isVariantJub(entry) {
         normalizeExpressionSearch(entry.originalEng) !== normalizeExpressionSearch(entry.eng));
 }
 
+function originalJubEvaluationKey(entry) {
+    const english = entry.eng?.trim();
+    if (!english || !entry.ch) return null;
+    const source = entry.originalEng;
+    if (source) return source.trim() === english ? entry.ch + '_' + source : null;
+    const match = makeChapterCards(entry.ch).find(card => sentenceText(card.data).trim() === english);
+    return match ? cardKey(match) : null;
+}
+
+function withSharedJubProgress(data) {
+    const state = data.stackUpHome || {};
+    const cardStats = { ...data.cardStats };
+    const memory = { ...state.memory };
+    const saved = Array.isArray(data.jubs) ? data.jubs : [];
+    for (const entry of saved) {
+        if (!entry?.ch || !entry.eng) continue;
+        const legacyKey = cardKey({ wk: entry.ch, type: 'jubjub', idx: entry.id, data: { text: entry.eng } });
+        const oldStatus = cardStats[legacyKey];
+        const oldMemory = memory[legacyKey];
+        if (!oldStatus && !oldMemory) continue;
+        const key = originalJubEvaluationKey(entry);
+        if (!key) continue;
+        if (!cardStats[key] && oldStatus) cardStats[key] = oldStatus;
+        if (!memory[key] && oldMemory) memory[key] = oldMemory;
+    }
+    return { ...data, cardStats, stackUpHome: { ...state, memory } };
+}
+
 function progressAfterReset(data, options) {
     const next = { ...data };
     const home = { ...data.stackUpHome };
@@ -3137,6 +3318,7 @@ function progressAfterReset(data, options) {
     if (options.has('achievement')) {
         next.cardStats = {};
         delete home.memory;
+        delete home.practiceReviews;
         home.recordingRatingsResetAt = new Date(simulatedNow()).toISOString();
     }
     if (options.has('jubs') || options.has('variants')) {
@@ -3251,6 +3433,8 @@ const expressionSearchStudy = document.getElementById('expression-search-study')
 const expressionSearchPageSize = 40;
 let expressionSearchCatalog;
 let expressionSearchMatches = [];
+let learningListKind = '';
+const learningListNames = { originals: '줍줍 문장', variants: '변형 문장', memos: '상황 메모' };
 
 function normalizeExpressionSearch(text) {
     return String(text ?? '').normalize('NFKC').toLowerCase()
@@ -3269,12 +3453,37 @@ function expressionSearchEntry(card, area) {
 
 function openExpressionSearch() {
     if (!currentUserUid || expressionSearchDialog.open) return;
+    if (learningListKind) expressionSearchInput.value = '';
+    learningListKind = '';
+    setExpressionListHeading();
     refreshExpressionSearch();
     expressionSearchDialog.showModal();
 }
 
+function openLearningList(kind) {
+    if (!currentUserUid || !progressReady || expressionSearchDialog.open || !Object.hasOwn(learningListNames, kind)) return;
+    learningListKind = kind;
+    expressionSearchInput.value = '';
+    setExpressionListHeading();
+    refreshExpressionSearch();
+    expressionSearchDialog.showModal();
+    expressionSearchDialog.querySelector('.jub-editor-close').focus();
+    expressionSearchDialog.scrollTop = 0;
+}
+
+function setExpressionListHeading() {
+    const title = learningListNames[learningListKind];
+    document.getElementById('expression-search-title').textContent = title || '단어·표현 검색';
+    expressionSearchResults.setAttribute('aria-label', title ? title + ' 목록' : '검색 결과');
+    expressionSearchInput.placeholder = learningListKind === 'memos' ? '문장 또는 메모로 찾기' : '한글 또는 영어로 검색';
+    expressionSearchInput.setAttribute('aria-label', expressionSearchInput.placeholder);
+    expressionSearchInput.autofocus = !title;
+    expressionSearchStudy.textContent = title ? '🔥 툭탁 연습' : '🔥 문장카드 학습';
+}
+
 function clearExpressionSearch() {
     if (expressionSearchDialog.open) expressionSearchDialog.close();
+    learningListKind = '';
     expressionSearchInput.value = '';
     expressionSearchMatches = [];
     expressionSearchResults.replaceChildren();
@@ -3287,12 +3496,31 @@ function refreshExpressionSearch() {
     expressionSearchActions.hidden = true;
     expressionSearchMatches = [];
 
-    if (!query) {
+    if (!query && !learningListKind) {
         expressionSearchStatus.textContent = '예: take a break, 쉬다';
         return;
     }
 
-    expressionSearchCatalog ??= Object.keys(studyCatalog).sort().flatMap(chapter =>
+    const entries = learningListKind ? getLearningListEntries(learningListKind) : [
+        ...getExpressionSearchCatalog(), ...savedJubs.filter(jub => jub?.ch).map(jub =>
+            expressionSearchEntry(makeJubCard(jub), '줍줍'))
+    ];
+    expressionSearchMatches = entries.filter(entry =>
+        !query || entry.englishSearch.includes(query) || entry.koreanSearch.includes(query) ||
+        (learningListKind === 'memos' && normalizeExpressionSearch(entry.memo).includes(query))
+    );
+    const count = expressionSearchMatches.length.toLocaleString('ko-KR');
+    expressionSearchStatus.textContent = learningListKind
+        ? (expressionSearchMatches.length ? `${count}${learningListKind === 'memos' ? '개' : '문장'}`
+            : query ? '일치하는 기록이 없어요.' : '아직 저장한 기록이 없어요.')
+        : expressionSearchMatches.length ? `검색 결과 ${count}건` : '일치하는 문장이 없어요.';
+    expressionSearchActions.hidden = !expressionSearchMatches.length;
+    expressionSearchStudy.disabled = !expressionSearchMatches.some(entry => entry.card && entry.english && entry.korean);
+    appendExpressionSearchResults();
+}
+
+function getExpressionSearchCatalog() {
+    return expressionSearchCatalog ??= Object.keys(studyCatalog).sort().flatMap(chapter =>
         Object.entries(PART_LABELS).flatMap(([type, area]) =>
             partItems(chapter, type).flatMap((data, idx) => !data || data.type === 'note' ? [] : [
                 expressionSearchEntry({
@@ -3301,28 +3529,42 @@ function refreshExpressionSearch() {
             ])
         )
     );
-    const collected = savedJubs.filter(jub => jub?.ch).map(jub =>
-        expressionSearchEntry(makeJubCard(jub), '줍줍')
-    );
-    expressionSearchMatches = [...expressionSearchCatalog, ...collected].filter(entry =>
-        entry.englishSearch.includes(query) || entry.koreanSearch.includes(query)
-    );
-    expressionSearchStatus.textContent = expressionSearchMatches.length
-        ? `검색 결과 ${expressionSearchMatches.length.toLocaleString('ko-KR')}건`
-        : '일치하는 문장이 없어요.';
-    expressionSearchActions.hidden = !expressionSearchMatches.length;
-    expressionSearchStudy.disabled = !expressionSearchMatches.some(entry => entry.english && entry.korean);
-    appendExpressionSearchResults();
+}
+
+function getLearningListEntries(kind) {
+    const collected = savedJubs.filter(jub => jub?.ch && jub.eng);
+    if (kind === 'originals' || kind === 'variants') {
+        const isVariant = kind === 'variants';
+        return collected.filter(jub => isVariantJub(jub) === isVariant).map(jub => ({
+            ...expressionSearchEntry(makeJubCard(jub), isVariant ? '변형' : '줍줍'),
+            memo: jubCollectionMemo(jub)
+        }));
+    }
+    const byKey = new Map();
+    for (const entry of getExpressionSearchCatalog()) {
+        const key = cardKey(entry.card);
+        if (!byKey.has(key)) byKey.set(key, entry);
+    }
+    for (const jub of collected) {
+        const entry = expressionSearchEntry(makeJubCard(jub), isVariantJub(jub) ? '변형' : '줍줍');
+        byKey.set(cardKey(entry.card), entry);
+        const oldKey = jub.ch + '_' + jub.eng;
+        if (!byKey.has(oldKey)) byKey.set(oldKey, entry);
+    }
+    return Object.entries(cardMemos).filter(([, memo]) => Boolean(memo)).map(([key, memo]) => ({
+        ...(byKey.get(key) || { card: null, area: '저장된 메모', english: '', korean: '', englishSearch: '', koreanSearch: '' }),
+        memo
+    }));
 }
 
 function expressionSearchLocation(card, area) {
-    return `챕터 ${card.wk} · ${area}`;
+    return card ? `챕터 ${card.wk} · ${area}` : area;
 }
 
 function appendExpressionSearchResults() {
     const start = expressionSearchResults.childElementCount;
     const end = start + expressionSearchPageSize;
-    for (const { card, area, english, korean } of expressionSearchMatches.slice(start, end)) {
+    for (const { card, area, english, korean, memo } of expressionSearchMatches.slice(start, end)) {
         const result = element('li', 'jub-collection-chapter expression-search-item');
         const text = element('div', 'jub-collection-text');
         text.append(element('p', 'expression-search-location', expressionSearchLocation(card, area)));
@@ -3332,7 +3574,14 @@ function appendExpressionSearchResults() {
             text.append(sentence);
         }
         if (korean) text.append(element('p', 'expression-search-korean', korean));
-        if (card.data.ipa) text.append(element('p', 'jub-collection-ipa', card.data.ipa));
+        if (card?.data.ipa) text.append(element('p', 'jub-collection-ipa', card.data.ipa));
+        if (memo) text.append(element('p', 'expression-list-memo', memo));
+        if (learningListKind && card && english && korean) {
+            const rating = cardStatus(card) || '미평가';
+            const badge = element('span', 'expression-list-rating', rating);
+            badge.dataset.status = rating;
+            text.append(badge);
+        }
         result.append(text);
         expressionSearchResults.append(result);
     }
@@ -3340,7 +3589,7 @@ function appendExpressionSearchResults() {
 }
 
 function studyExpressionSearch() {
-    const cards = expressionSearchMatches.filter(entry => entry.english && entry.korean).map(entry => entry.card);
+    const cards = expressionSearchMatches.filter(entry => entry.card && entry.english && entry.korean).map(entry => entry.card);
     if (!cards.length) return;
     if (!progressReady) {
         expressionSearchStatus.textContent = '학습 기록을 불러오는 중이에요.';
@@ -3351,16 +3600,18 @@ function studyExpressionSearch() {
     const scrollArea = document.getElementById('main-scroll-area');
     const scrollTop = scrollArea.scrollTop;
     const searchScroll = expressionSearchDialog.scrollTop;
+    const listKind = learningListKind;
     expressionSearchDialog.close();
     switchMainMode('quiz');
     quizOrigin = {
-        view: 'search',
+        view: listKind ? 'learning-list' : 'search',
         restore() {
             if (previousMode === 'home') showEntryScreen();
             else switchMainMode(previousMode);
             if (wasMyPage) toggleMyPageView();
             scrollArea.scrollTop = scrollTop;
-            document.getElementById('expression-search-button').focus({ preventScroll: true });
+            document.getElementById(listKind ? 'my-learning-list-' + listKind : 'expression-search-button')?.focus({ preventScroll: true });
+            if (listKind) refreshExpressionSearch();
             expressionSearchDialog.showModal();
             expressionSearchStudy.focus({ preventScroll: true });
             expressionSearchDialog.scrollTop = searchScroll;
@@ -3371,11 +3622,13 @@ function studyExpressionSearch() {
 
 function printExpressionSearch() {
     if (!expressionSearchMatches.length) return;
-    const cards = expressionSearchMatches.map(({ card, area, english, korean }) => ({
-        eng: english, kor: korean, ipa: card.data.ipa, memo: cardMemos[cardKey(card)],
+    const cards = expressionSearchMatches.map(({ card, area, english, korean, memo }) => ({
+        eng: english, kor: korean, ipa: card?.data.ipa, memo: memo ?? (card && cardMemos[cardKey(card)]),
         source: expressionSearchLocation(card, area)
     }));
-    const title = `Stack Up - 검색 결과 · ${expressionSearchInput.value.trim()} · ${cards.length}문장`;
+    const name = learningListNames[learningListKind] || '검색 결과';
+    const query = expressionSearchInput.value.trim();
+    const title = `Stack Up - ${name}${query ? ' · ' + query : ''} · ${cards.length}${learningListKind === 'memos' ? '개' : '문장'}`;
     if (!openSentencePrintDocument(buildSentencePrintDocument(cards, title))) {
         expressionSearchStatus.textContent = 'PDF 창을 열려면 브라우저에서 팝업을 허용해 주세요.';
     }
@@ -3418,6 +3671,7 @@ expressionSearchMore.addEventListener('click', () => {
             } else {
                 testMode = false;
                 currentUserUid = null;
+                currentMemberId = '';
                 missionPromptOwner = '';
                 promptedMissionDate = '';
                 shownMissionDay = '';
@@ -3436,7 +3690,7 @@ expressionSearchMore.addEventListener('click', () => {
                 document.querySelector('.main-content').inert = false;
                 document.getElementById('app-startup-error').hidden = true;
                 document.body.classList.remove('app-starting');
-                try { sessionStorage.removeItem(HOME_PREVIEW_KEY); } catch { /* Session storage is optional. */ }
+                clearHomePreview();
                 const savedId = localStorage.getItem('stackup_v2_saved_id');
                 if (savedId) {
                     document.getElementById('user-id').value = savedId;
@@ -3455,6 +3709,7 @@ expressionSearchMore.addEventListener('click', () => {
 
     async function initializeSignedInHome(user) {
         currentUserUid = user.uid;
+        currentMemberId = '';
         progressReady = false;
         document.body.classList.add('app-starting');
         const main = document.querySelector('.main-content');
@@ -3467,11 +3722,10 @@ expressionSearchMore.addEventListener('click', () => {
                 loginScreen.style.display = 'none';
                 document.body.classList.remove('app-starting');
             }
-            const recordings = requestedTestMode ? null : restoreMissionRecordings(user.uid);
-            const [profile, allowed] = await Promise.all([
-                userDocument(user.uid).get({ source: 'server' }),
-                checkAdminAccess(user.uid)
-            ]);
+            let recordings = requestedTestMode ? null : restoreMissionRecordings(user.uid);
+            const adminAccess = checkAdminAccess(user.uid);
+            const profile = await userDocument(user.uid).get({ source: 'server' });
+            const allowed = requestedTestMode ? await adminAccess : false;
             if (auth.currentUser?.uid !== user.uid) return;
             if (requestedTestMode && !allowed) {
                 switchTestMode(false);
@@ -3479,11 +3733,11 @@ expressionSearchMore.addEventListener('click', () => {
             }
             testMode = requestedTestMode;
             loadTestDate();
+            recordings ||= restoreMissionRecordings(user.uid);
+            initialMissionRecordings = recordings;
             const profileData = profile.data() || {};
+            currentMemberId = typeof profileData.userId === 'string' ? profileData.userId : '';
             const progress = testMode ? readTestProgress() : profileData;
-            await (recordings || restoreMissionRecordings(user.uid));
-            if (auth.currentUser?.uid !== user.uid) return;
-
             applyLoadedProgress(progress);
             if (preview) renderStackUpHome();
             else showEntryScreen();
@@ -3492,6 +3746,14 @@ expressionSearchMore.addEventListener('click', () => {
             loginScreen.style.display = 'none';
             document.body.classList.remove('app-starting');
             setFirstPasswordChange(profileData.passwordChanged === false);
+            void recordings.then(() => {
+                if (initialMissionRecordings === recordings) initialMissionRecordings = null;
+                if (auth.currentUser?.uid !== user.uid) return;
+                syncProgressRecorder();
+                if (entryScreen.style.display === 'flex' && missionRecordings.size) {
+                    renderHomeMissionRecording();
+                }
+            });
 
             if (profile.exists && !testMode) {
                 void profile.ref.set({ lastLoginAt: new Date().toISOString() }, { merge: true }).catch(() => {});
@@ -3504,7 +3766,7 @@ expressionSearchMore.addEventListener('click', () => {
     let isShadowing = localStorage.getItem('stackup_v2_shadowing') === 'true', 
         isQuizMode = false,
         currentRepeat = 0, stopTime = 0, isAutoPlaying = false,
-        currentUserUid = null, cardStats = {}, savedJubs = [], progressReady = false; 
+        currentUserUid = null, currentMemberId = '', cardStats = {}, savedJubs = [], progressReady = false;
 
     let studyListeningRange = null;
     let studySegment = null;
@@ -3587,6 +3849,7 @@ expressionSearchMore.addEventListener('click', () => {
         stopAll();
         if (!auth) return;
         await auth.signOut();
+        clearHomePreview();
         location.reload();
     }
 
@@ -3667,6 +3930,7 @@ expressionSearchMore.addEventListener('click', () => {
     }
 
     function applyLoadedProgress(data) {
+        data = withSharedJubProgress(data);
         cardStats = data.cardStats || {};
         cardMemos = data.cardMemos || {};
         savedJubs = Array.isArray(data.jubs) ? data.jubs : [];
@@ -3740,7 +4004,7 @@ expressionSearchMore.addEventListener('click', () => {
     const RATINGS = { '술술': '🔵', '버벅': '🟡', '막힘': '🔴' };
 
     function cardStatus(card) {
-        const value = cardStats[cardKey(card)];
+        const value = cardStats[cardEvaluationKey(card)];
         return Object.hasOwn(RATINGS, value) ? value : null;
     }
 
@@ -3755,11 +4019,24 @@ expressionSearchMore.addEventListener('click', () => {
 
     async function saveSentenceStatusToCloud(card, status) {
         if (!progressReady || !currentUserUid) throw new Error('회원 기록을 불러오는 중이에요.');
-        const key = cardKey(card);
-        const uid = currentUserUid;
-        await saveProgressFields(uid, { cardStats: { [key]: status } });
-        if (uid !== currentUserUid) return;
-        cardStats[key] = status;
+        const key = cardEvaluationKey(card);
+        const now = simulatedNow();
+        const day = kstDay(now);
+        const effectiveDay = isoDay(utcDay(day) + DAY_MS);
+        await updateMissionState((state, data) => {
+            const stored = state.practiceReviews?.[key];
+            const memory = reviewMemoryForDate(state, day)[key] ||
+                scheduledReviewInputs(day, new Map([[key, card]]), state).memory[key];
+            if ((stored?.memory.last_review ?? -Infinity) > now || (memory?.last_review ?? -Infinity) > now) {
+                throw new Error('이 카드에는 더 최근의 평가가 저장되어 있어요.');
+            }
+            const result = StackUpFsrs.rate(memory, status, now, getReviewSettings(state.reviewSettings).retention / 100);
+            const priorStatus = stored?.effectiveDay === effectiveDay ? stored.priorStatus : data.cardStats?.[key] ?? null;
+            return {
+                cardStats: { [key]: status },
+                stackUpHome: { practiceReviews: { [key]: { effectiveDay, priorStatus, memory: result } } }
+            };
+        }, { refreshHome: false });
         updateMyPageStatisticsUI();
     }
 
@@ -3803,13 +4080,24 @@ expressionSearchMore.addEventListener('click', () => {
         const metrics = [
             ['패널티', `${penalties}회`, 'my-learning-penalties'],
             ['미션 완료', `${completed}/${totalMissions}일 (${missionPercent}%)`, 'my-learning-missions'],
-            ['줍줍', `${originals}문장`],
-            ['변형', `${variants}문장`],
-            ['메모', `${memos}개`]
+            ['줍줍', `${originals}문장`, '', 'originals'],
+            ['변형', `${variants}문장`, '', 'variants'],
+            ['메모', `${memos}개`, '', 'memos']
         ];
-        document.getElementById('my-learning-summary').replaceChildren(...metrics.map(([label, value, className]) => {
+        document.getElementById('my-learning-summary').replaceChildren(...metrics.map(([label, value, className, kind]) => {
             const metric = element('div', className);
-            metric.append(element('dt', '', label), element('dd', '', value));
+            const count = element('dd');
+            if (kind) {
+                const button = missionButton(value, 'my-learning-list-button', () => openLearningList(kind));
+                button.id = 'my-learning-list-' + kind;
+                button.setAttribute('aria-label', `${label} ${value}, 목록 열기`);
+                button.setAttribute('aria-haspopup', 'dialog');
+                button.setAttribute('aria-controls', 'expression-search-dialog');
+                count.append(button);
+            } else {
+                count.textContent = value;
+            }
+            metric.append(element('dt', '', label), count);
             return metric;
         }));
         document.getElementById('overall-stats').replaceChildren(
@@ -3855,12 +4143,14 @@ expressionSearchMore.addEventListener('click', () => {
     }
     
     function updateSidebarTop() {
-        const top = practiceBarSection.getBoundingClientRect().top;
+        const top = practiceBarSection.getBoundingClientRect().bottom;
         sidebar.style.setProperty('--study-sidebar-top', `${Math.max(0, top)}px`);
     }
-    window.addEventListener('resize', () => {
+    function repositionOpenSidebar() {
         if (sidebar.classList.contains('open')) updateSidebarTop();
-    });
+    }
+    window.addEventListener('resize', repositionOpenSidebar);
+    if (typeof ResizeObserver === 'function') new ResizeObserver(repositionOpenSidebar).observe(practiceBarSection);
 
     let studyDisplayBeforeMission = null;
 
@@ -4396,6 +4686,10 @@ function loadContent(wk, type, el) {
         return card.wk + '_' + sentenceText(card.data);
     }
 
+    function cardEvaluationKey(card) {
+        return card.originalEvaluationKey || cardKey(card);
+    }
+
     function makeChapterCards(wk, types = Object.keys(PART_LABELS)) {
         return types.flatMap(type => partItems(wk, type).flatMap((data, idx) =>
             data.type === 'note' || !data.trans || !sentenceText(data) ? [] : [{
@@ -4411,6 +4705,7 @@ function loadContent(wk, type, el) {
     function makeJubCard(jub) {
         return {
             wk: jub.ch, type: 'jubjub', idx: jub.id, typeBadge: '🧺 CH ' + jub.ch,
+            originalEvaluationKey: originalJubEvaluationKey(jub),
             sourceOriginal: jub.originalEng || jub.eng, sourcePart: jub.baseType, jubReviewDay: jub.jubReviewDay,
             audio: jub.audio || '', data: {
                 trans: jub.kor, text: jub.eng, ipa: jub.ipa,
@@ -4501,7 +4796,7 @@ function resetQuizSetup() {
     if (savingQuizRound === quizRoundCards) return;
     if (quizOrigin) {
         const { view, scrollTop, previousMode, restore } = quizOrigin;
-        if (view === 'search') {
+        if (view === 'search' || view === 'learning-list') {
             restore();
             return;
         }
@@ -4563,7 +4858,8 @@ function renderQuizCard() {
     const prompt = !dailyReview && quizMemoMode && memo ? memo : item.trans;
     const jubCount = dailyReview ? 0 : jubsForOriginal(wk, qItem.sourceOriginal || sentenceText(item)).length;
     const hasAudio = !!qItem.audio?.trim();
-    const closeLabel = quizOrigin?.view === 'search' ? '검색 결과로 돌아가기'
+    const closeLabel = quizOrigin?.view === 'learning-list' ? '학습 목록으로 돌아가기'
+        : quizOrigin?.view === 'search' ? '검색 결과로 돌아가기'
         : quizOrigin?.view === 'study' ? '학습 화면으로 돌아가기'
         : quizOrigin?.view === 'mypage' ? '마이페이지로 돌아가기' : quizOrigin?.view === 'jub' ? '줍줍으로 돌아가기' : '연습 세팅으로 돌아가기';
     const shownIndex = isRandomQuiz && !dailyReview ? currentRandomStep : currentQuizIndex;
@@ -4941,7 +5237,13 @@ function navigateQuiz(dir, isAuto = false) {
             if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
                 throw new Error('마이크를 사용할 수 있는 HTTPS 브라우저에서 열어 주세요.');
             }
-            capture.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            capture.stream = await navigator.mediaDevices.getUserMedia({
+                audio: {
+                    echoCancellation: false,
+                    noiseSuppression: false,
+                    autoGainControl: false
+                }
+            });
             if (activeCapture !== capture) { release(); return; }
             const useM4a = preferM4a && MediaRecorder.isTypeSupported?.('audio/mp4');
             const recorder = useM4a ? new MediaRecorder(capture.stream, { mimeType: 'audio/mp4' })

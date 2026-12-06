@@ -1190,6 +1190,16 @@ body.mission-study #study-tuktak-button { display: none; }
 #jub-edit-status { flex: 1; min-width: 0; }
 .jub-editor-actions button { flex-shrink: 0; }
 #jub-edit-dialog label { color: #475569; font-size: 13px; font-weight: 800; }
+.jub-editor-english { position: relative; }
+.jub-editor-english #jub-edit-english { display: block; padding-inline-end: 54px; }
+#jub-dictionary-open {
+    position: absolute; inset-block-start: 6px; inset-inline-end: 6px;
+    min-width: 38px; min-height: 38px; padding: 0; border: 1px solid #c6d6ee;
+    border-radius: 8px; background: #eef5ff; cursor: pointer;
+}
+#jub-generated-fields:not([hidden]) { display: grid; gap: 8px; }
+#jub-dictionary-dialog { width: min(390px, calc(100vw - 28px)); }
+#jub-dictionary-query { width: 100%; padding: 9px; border: 1px solid #c6d6ee; border-radius: 8px; font: inherit; }
 #jub-edit-ipa { width: 100%; padding: 9px; border: 1px solid #c6d6ee; border-radius: 8px; font: inherit; }
 #jub-generate {
     min-height: 42px; border: 1px solid #a5d8ff; border-radius: 10px;
@@ -1329,7 +1339,8 @@ article.jub-collection-chapter {
 
 /* 화면별 첫 제목과 메뉴바 간격 */
 body:not(.stack-home) #main-scroll-area { padding-top: 12px !important; }
-#quiz-setup-area, #mypage-area { width: 100%; max-width: 860px; margin: 0 auto; }
+#quiz-setup-area { width: 100%; max-width: 630px; margin: 0 auto; }
+#mypage-area { width: 100%; max-width: 860px; margin: 0 auto; }
 :is(#main-study-container, #quiz-setup-area, #jub-collection, #mypage-area) .section-title {
     margin: 0 0 14px;
     font-size: clamp(20px, 3.3vw, 28px);
@@ -1476,6 +1487,17 @@ dialog.mypage-dialog form > * { flex-shrink: 0; }
 .expression-search-location { color: #245489; font-size: 12px; font-weight: 750; }
 .expression-search-english { color: var(--text); font-size: 16px; font-weight: 700; }
 .expression-search-korean { color: #465b76; font-size: 14px; }
+.expression-list-memo {
+    padding: 6px 8px; border-radius: 6px; background: #f4f7fc; color: #354c6b;
+    font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.expression-list-rating {
+    display: inline-block; background: #edf2f8; color: #465b76; border-radius: 6px;
+    padding: 2px 7px; font-size: 12px; font-weight: 700;
+}
+.expression-list-rating[data-status="술술"] { color: #237837; }
+.expression-list-rating[data-status="버벅"] { color: #825318; }
+.expression-list-rating[data-status="막힘"] { color: #b22525; }
 #expression-search-more { justify-self: center; }
 .mypage-overall { border: 2px solid #353a3f; }
 .my-learning-summary { display: flex; flex-wrap: wrap; gap: 7px; margin: 0 0 12px; }
@@ -1484,6 +1506,13 @@ dialog.mypage-dialog form > * { flex-shrink: 0; }
     border-radius: 8px; background: #f1f3f5; color: #354c6b; font-size: 13px;
 }
 .my-learning-summary dd { margin: 0; font-weight: 800; white-space: nowrap; }
+.my-learning-summary > div:has(.my-learning-list-button) { position: relative; background: #eaf2ff; color: #19599f; }
+.my-learning-list-button {
+    border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer;
+}
+.my-learning-list-button::after { content: ''; position: absolute; inset: 0; border-radius: 8px; }
+.my-learning-summary > div:has(.my-learning-list-button:is(:hover, :focus-visible)) { background: #dceafd; }
+.my-learning-list-button:focus-visible::after { outline: 2px solid #2764ad; outline-offset: 2px; }
 .my-learning-summary .my-learning-penalties { color: #b22525; }
 .my-learning-summary .my-learning-missions { color: #237837; }
 #mission-day-dialog .study-action { border: 0; box-shadow: none; }
