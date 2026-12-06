@@ -3,7 +3,8 @@
 
 ;
 /* test-mode.js */
-const testMode = new URL(location.href).searchParams.get('test') === '1';
+const requestedTestMode = new URL(location.href).searchParams.get('test') === '1';
+let testMode = false;
 let testDay = '';
 const DEFAULT_TEST_TIME = '01:00';
 let testTime = DEFAULT_TEST_TIME;
@@ -25,7 +26,6 @@ function loadTestDate() {
     const savedTime = localStorage.getItem(testStorageKey('time'));
     testTime = savedTime && /^([01]\d|2[0-3]):[0-5]\d$/.test(savedTime) ? savedTime : DEFAULT_TEST_TIME;
     document.getElementById('test-time').value = testTime;
-    document.getElementById('mypage-open-test').hidden = true;
     bar.hidden = false;
     updateStackClock();
 }
@@ -64,6 +64,7 @@ function moveTestDate(days) {
 }
 
 function switchTestMode(enabled) {
+    if (enabled && !adminAllowed) return;
     const url = new URL(location.href);
     if (enabled) url.searchParams.set('test', '1');
     else url.searchParams.delete('test');
@@ -498,7 +499,7 @@ function renderStackUpHome() {
         const missions = [
             ['CH ' + mission.chapter + '　' + MISSION_PART_TITLES[mission.part], mission.makeup ? '진도 녹음하기' : '오늘의 진도 녹음하기', day?.recordedAt,
                 event => startHomeMission('record', event.currentTarget)],
-            ['누적 복습하기', '전일까지의 문장 복습하기', day?.review?.completedAt,
+            ['누적 복습하기', '전일까지의 문장카드', day?.review?.completedAt,
                 event => startHomeMission('review', event.currentTarget)]
         ];
         if (mission.date <= FIRST_MISSION) missions.pop();
@@ -1643,6 +1644,8 @@ async function checkAdminAccess(uid) {
         if (uid !== currentUserUid) return;
         adminAllowed = true;
         crown.hidden = false;
+        document.getElementById('admin-open-test').hidden = requestedTestMode;
+        return true;
     } catch {
         if (uid !== currentUserUid) return;
         crown.title = 'Firebase의 관리자 UID와 Firestore 규칙을 확인해 주세요.';
@@ -1652,6 +1655,7 @@ async function checkAdminAccess(uid) {
 
 function hideMemberAdmin() {
     adminAllowed = false;
+    document.getElementById('admin-open-test').hidden = true;
     const crown = document.getElementById('member-admin-button');
     crown.hidden = true;
     crown.removeAttribute('title');
@@ -1676,7 +1680,6 @@ function openMemberAdmin() {
         showAppNotice('Firebase의 관리자 UID와 Firestore 규칙을 확인해 주세요.');
         return;
     }
-    document.getElementById('admin-open-test').hidden = testMode;
     document.getElementById('admin-test-note').hidden = !testMode;
     adminDialog.showModal();
     void loadAdminMembers();
@@ -3370,6 +3373,15 @@ expressionSearchMore.addEventListener('click', () => {
                 try {
                     const profile = await userDocument(user.uid).get({ source: 'server' });
                     if (auth.currentUser?.uid !== user.uid) return;
+                    if (requestedTestMode) {
+                        const allowed = await checkAdminAccess(user.uid);
+                        if (auth.currentUser?.uid !== user.uid) return;
+                        if (!allowed) {
+                            switchTestMode(false);
+                            return;
+                        }
+                        testMode = true;
+                    }
                     setFirstPasswordChange(profile.data()?.passwordChanged === false);
                     if (profile.exists && !testMode) void profile.ref.set({ lastLoginAt: new Date().toISOString() }, { merge: true }).catch(() => {});
                 } catch (error) {
@@ -3385,7 +3397,7 @@ expressionSearchMore.addEventListener('click', () => {
                 loadTestDate();
                 showEntryScreen();
                 fetchUserProgressFromFirestore();
-                checkAdminAccess(user.uid);
+                if (!testMode) checkAdminAccess(user.uid);
 
                 // 💡 [수정] 모바일 기기의 모든 스크롤 속성을 강제로 0으로 리셋
                 const forceScrollTop = () => {
@@ -3405,6 +3417,7 @@ expressionSearchMore.addEventListener('click', () => {
                 setTimeout(forceScrollTop, 500);
 
             } else {
+                testMode = false;
                 currentUserUid = null;
                 missionPromptOwner = '';
                 promptedMissionDate = '';
@@ -3719,11 +3732,11 @@ expressionSearchMore.addEventListener('click', () => {
             learningRecordSummary(missionState, savedJubs, cardMemos, simulatedNow());
         const missionPercent = totalMissions ? Math.round(completed / totalMissions * 100) : 0;
         const metrics = [
-            ['⚠️ 패널티', `${penalties}회`, 'my-learning-penalties'],
-            ['🎯 미션 완료', `${completed}/${totalMissions}일 (${missionPercent}%)`, 'my-learning-missions'],
-            ['🧺 줍줍', `${originals}문장`],
-            ['✏️ 변형', `${variants}문장`],
-            ['📝 메모', `${memos}개`]
+            ['패널티', `${penalties}회`, 'my-learning-penalties'],
+            ['미션 완료', `${completed}/${totalMissions}일 (${missionPercent}%)`, 'my-learning-missions'],
+            ['줍줍', `${originals}문장`],
+            ['변형', `${variants}문장`],
+            ['메모', `${memos}개`]
         ];
         document.getElementById('my-learning-summary').replaceChildren(...metrics.map(([label, value, className]) => {
             const metric = element('div', className);

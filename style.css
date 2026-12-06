@@ -711,7 +711,7 @@ body.stack-home .scroll-area { padding: 24px 0; }
     .tracker-part { min-height: 59px; }
 }
 
-#test-controls[hidden], #mypage-open-test[hidden], #member-admin-button[hidden], #member-admin [hidden] { display: none !important; }
+#test-controls[hidden], #member-admin-button[hidden], #member-admin [hidden] { display: none !important; }
 #test-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; padding: 7px 12px; background: #fff3ce; color: #634400; font-size: 13px; }
 #test-controls button { background: #fff; border: 1px solid #e7cb80; border-radius: 6px; padding: 4px 7px; color: inherit; cursor: pointer; }
 #test-date { min-width: 120px; font: inherit; }
@@ -1418,7 +1418,15 @@ dialog.mypage-dialog form > * { flex-shrink: 0; }
     grid-column: 3; grid-row: 1; justify-self: end;
     display: flex; align-items: center; gap: 6px;
 }
-.header-actions[hidden], :is(.mission-study, .mission-quiz) #expression-search-button { display: none; }
+.header-actions[hidden], #admin-open-test[hidden],
+:is(.mission-study, .mission-quiz) :is(#expression-search-button, #admin-open-test) { display: none; }
+.header-actions .admin-test-button {
+    min-height: 34px; padding: 0 8px; border: 1px solid #eabf55; border-radius: 8px;
+    background: #fff0cb; color: #593900; font-size: 12px; font-weight: 750; white-space: nowrap; cursor: pointer;
+}
+@media (max-width: 480px) {
+    .main-content .top-nav-row:has(#admin-open-test:not([hidden])) { grid-template-columns: minmax(0, 1fr) auto auto; }
+}
 #expression-search-button {
     width: 34px; height: 34px; padding: 0; border: 0; border-radius: 8px;
     background: #fff; box-shadow: 0 2px 8px #182e521f; font-size: 16px;
@@ -1458,7 +1466,6 @@ dialog.mypage-dialog form > * { flex-shrink: 0; }
 .my-learning-summary dd { margin: 0; font-weight: 800; white-space: nowrap; }
 .my-learning-summary .my-learning-penalties { color: #b22525; }
 .my-learning-summary .my-learning-missions { color: #237837; }
-.my-learning-summary .my-learning-rate { flex-basis: 100%; flex-wrap: wrap; background: #e4edfc; color: #19559f; }
 #mission-day-dialog .study-action { border: 0; box-shadow: none; }
 #mission-day-title:focus { outline: 0; }
 #mission-day-dialog .study-action:focus-visible { outline: 0; background: #dce8f7; color: #21446e; }

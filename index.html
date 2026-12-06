@@ -62,6 +62,7 @@
                 <div class="header-actions" id="header-actions" hidden>
                     <button type="button" id="expression-search-button" aria-label="단어·표현 검색" title="단어·표현 검색"
                         aria-haspopup="dialog" aria-controls="expression-search-dialog" onclick="openExpressionSearch()">🔍</button>
+                    <button type="button" id="admin-open-test" class="admin-test-button" onclick="switchTestMode(true)" hidden>테스트</button>
                     <button type="button" class="right-user" id="user-badge-area" onclick="toggleMyPageView()">마이페이지</button>
                 </div>
             </div>
@@ -183,7 +184,6 @@
                     </section>
 
                     <div style="display: flex; gap: 10px; margin-top: 15px;">
-                        <button id="mypage-open-test" class="btn" onclick="switchTestMode(true)">날짜 테스트 열기</button>
                         <button class="btn" onclick="showEntryScreen()" style="height:40px; flex:1;">← 처음 화면으로 돌아가기</button>
                         <button class="btn" onclick="handleLogout()" style="height:40px; width: 100px; background:#f44336; color:white; border:none;">로그아웃</button>
                     </div>
@@ -429,8 +429,8 @@
             <h2 id="mypage-settings-title">학습 설정</h2>
             <button type="submit" class="study-action" aria-label="닫기">×</button>
         </div>
-        <button type="button" class="study-action" id="review-settings-button" onclick="openMyPageSetting('review')" disabled>FSRS(안키) 복습 설정</button>
-        <button type="button" class="study-action" id="progress-reset-button" onclick="openMyPageSetting('reset')" disabled>나의 학습 상황 초기화</button>
+        <button type="button" class="study-action" id="review-settings-button" onclick="openMyPageSetting('review')" disabled>복습 주기 설정</button>
+        <button type="button" class="study-action" id="progress-reset-button" onclick="openMyPageSetting('reset')" disabled>데이터 초기화</button>
         <button type="button" class="study-action" onclick="openMyPageSetting('password')">비밀번호 변경</button>
     </form>
 </dialog>
@@ -491,7 +491,7 @@
                 <label><input type="radio" name="recommended-retention" value="95"><span>95%</span></label>
             </div>
             <table class="review-interval-table" aria-label="평가별 다음 복습일 예시">
-                <thead><tr><th scope="col">성취도</th><th scope="col">첫 평가</th><th scope="col">복습일에 재평가</th></tr></thead>
+                <thead><tr><th scope="col">성취도</th><th scope="col">첫 평가</th><th scope="col">재평가</th></tr></thead>
                 <tbody id="review-recommendation-examples" aria-live="polite"></tbody>
             </table>
             <p>첫 평가가 술술인 카드를 예정된 복습일에 다시 평가한 예시예요.</p>
@@ -533,7 +533,7 @@
                     <tr>
                         <th scope="col">성취도</th>
                         <th scope="col">첫 평가</th>
-                        <th scope="col">복습일에 재평가</th>
+                        <th scope="col">재평가</th>
                     </tr>
                 </thead>
                 <tbody id="review-interval-examples" aria-live="polite"></tbody>
@@ -630,7 +630,6 @@
                 <div class="admin-list-tools">
                     <input id="admin-filter" type="search" aria-label="불러온 회원 검색" placeholder="아이디 또는 이메일">
                     <button class="study-action" type="button" onclick="loadAdminMembers()">새로고침</button>
-                    <button type="button" id="admin-open-test" class="study-action" onclick="switchTestMode(true)">날짜 테스트 열기</button>
                 </div>
                 <div id="admin-reset-toolbar" class="admin-reset-toolbar" hidden>
                     <button type="button" class="study-action" onclick="toggleVisibleAdminMembers()">표시 회원 전체 선택/해제</button>
