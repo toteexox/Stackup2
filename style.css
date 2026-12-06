@@ -1739,13 +1739,21 @@ body.hide-details #main-study-container .study-context-memo { display: none; }
 /* The writing component stays out of the layout when another tab is open. */
 #stackup-writing[hidden] { display:none !important; }
 
+.text-area-frame { display:contents; }
 .text-area-resize { display:none; }
 @media (pointer:coarse), (max-width:600px) {
- textarea { resize:none; }
- .text-area-resize {
-    display:block; justify-self:end; margin:0 0 0 auto; min-height:28px; width:44px; height:28px;
-    padding:0; border:0; border-radius:6px; background:#edf3ff; color:#345b8b;
-    font-size:1.15rem; font-weight:700; line-height:1; touch-action:none; user-select:none; cursor:ns-resize;
+ .text-area-frame { position:relative; display:block; min-width:0; }
+ .text-area-frame > textarea { display:block; max-width:100%; margin-bottom:0; resize:none; }
+ .text-area-frame > .text-area-resize {
+    position:absolute; display:block; inset:auto 1px 1px auto;
+    width:34px; height:34px; min-height:0; padding:0; border:0;
+    border-radius:0; background:transparent; touch-action:none; user-select:none; cursor:ns-resize;
  }
- textarea[hidden] + .text-area-resize { display:none; }
+ .text-area-frame > .text-area-resize:hover { background:transparent; }
+ .text-area-resize::after {
+    content:""; position:absolute; right:3px; bottom:3px; width:12px; height:12px;
+    background:repeating-linear-gradient(135deg, transparent 0 2px, #78828c 2px 3px, transparent 3px 4px);
+    clip-path:polygon(100% 0,100% 100%,0 100%); pointer-events:none;
+ }
+ .text-area-frame > textarea[hidden], textarea[hidden] + .text-area-resize { display:none; }
 }

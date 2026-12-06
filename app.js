@@ -3716,13 +3716,15 @@ function registerTextareaResizers(root) {
         const handle = document.createElement('button');
         handle.type = 'button';
         handle.className = 'text-area-resize';
-        handle.textContent = '↕';
         handle.setAttribute('aria-controls', field.id);
         const label = [...(field.labels || [])].map(label => label.textContent.trim()).join(' ')
             || root.getElementById(field.getAttribute('aria-labelledby'))?.textContent.trim();
         handle.setAttribute('aria-label', (label || '텍스트 입력칸') + ' 높이 조절');
         handle.title = '위아래로 끌어 높이 조절';
-        field.after(handle);
+        const frame = document.createElement('div');
+        frame.className = 'text-area-frame';
+        field.before(frame);
+        frame.append(field, handle);
         enableTextResize(field, handle);
     }
 }
@@ -3737,6 +3739,7 @@ function enableTextResize(field, handle) {
         if (event.button !== 0 || drag) return;
         drag = {pointer:event.pointerId, y:event.clientY, height:field.getBoundingClientRect().height};
         handle.setPointerCapture(event.pointerId);
+        event.preventDefault();
     });
     handle.addEventListener('pointermove', event => {
         if (drag?.pointer === event.pointerId) resize(drag.height + event.clientY - drag.y);
@@ -3800,7 +3803,7 @@ const initStackUpWriting = (() => {
                 ...questions.map((question, index) => ({ ...question, step: 2, name: 'LHT' + (index + 1) }))
             ];
             const defaults = {
-                unlocked: false, step: 1, monologueQuestion: 'english',
+                step: 1, monologueQuestion: 'english',
                 monologue: blank(), monologueAnswers: {}, question: questions[0].id,
                 answers: {}, personalHints: []
             };
@@ -3811,6 +3814,7 @@ const initStackUpWriting = (() => {
                     state = { ...defaults, ...saved };
                     delete state.completed;
                     delete state.finished;
+                    delete state.unlocked;
                     for (const item of [state.monologue, ...Object.values(state.monologueAnswers), ...Object.values(state.answers)]) {
                         if (Array.isArray(item.sentences)) item.input = [...item.sentences, item.input].filter(Boolean).join('\n');
                         if (!Array.isArray(item.templates)) {
@@ -3901,7 +3905,6 @@ const initStackUpWriting = (() => {
 
             function renderStageButtons() {
                 const current = activeStage();
-                const firstDone = hasAnswer(state.monologue.input);
                 for (const [index, stage] of stages.entries()) {
                     const stop = stopButtons[index];
                     const complete = hasAnswer(draftFor(stage.id)?.input || '');
@@ -3909,11 +3912,7 @@ const initStackUpWriting = (() => {
                     if (stage === current) stop.setAttribute('aria-current', 'step');
                     else stop.removeAttribute('aria-current');
                     stop.setAttribute('aria-label', stage.name + (complete ? ' 완료' : ''));
-                    stop.disabled = (stage.step === 1 && index > 0 && !firstDone || stage.step === 2) && !state.unlocked;
                 }
-                const writing = monologueQuestions.length === 1 ? 'Q1에' : 'Q1과 Q2에';
-                el('step-status').textContent = state.unlocked ? '' : writing + ' 영어 답변을 작성하면 LHT 질문이 열려요.';
-                el('step-status').hidden = state.unlocked;
             }
 
             function render() {
@@ -3936,9 +3935,6 @@ const initStackUpWriting = (() => {
 
             function storeAnswer() {
                 draft().input = composer.value;
-                if (monologueQuestions.every(question => hasAnswer(draftFor(question.id)?.input || ''))) {
-                    state.unlocked = true;
-                }
                 save();
                 renderStageButtons();
             }
@@ -4301,7 +4297,7 @@ const initStackUpWriting = (() => {
                 hintDialog.scrollTop = 0;
             };
 
-            const colors = ['#e5effc','#afc9fb','#798de2','#c7e293','#a4d39f','#b2e4dd'];
+            const colors = ['#c2e5fc','#afc9fb','#798de2','#c7e293','#a4d39f','#b2e4dd'];
             for (const [index, id] of Object.keys(workbook).sort().entries()) {
                 const tab = button('', () => visit(id), 'Chapter ' + id);
                 tab.append(element('span', 'CH ' + id));
@@ -4321,7 +4317,7 @@ let writingLoad;
 function loadWritingScript(file) {
     return new Promise((resolve, reject) => {
         const script = document.createElement('script');
-        script.src = file + '?v=20261207-lht-app';
+        script.src = file + '?v=20261207-lht-corners';
         script.onload = resolve;
         script.onerror = () => {
             script.remove();
