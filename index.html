@@ -13,7 +13,18 @@
     <meta name="apple-mobile-web-app-title" content="Stack Up">
     <link rel="manifest" href="manifest.json">
 
-    <link rel="stylesheet" href="style.css">
+    <style>
+        #app-loading {
+            display: none; position: fixed; inset: 0; z-index: 10000;
+            align-content: center; justify-items: center; gap: 8px; padding: 16px;
+            background: #edf4ff; color: #244775; text-align: center;
+        }
+        .app-starting > #app-loading:not([hidden]) { display: grid; }
+        #app-loading strong { font-size: 24px; }
+        #app-loading-message { margin: 0; font-size: 14px; }
+        .app-starting > :is(.main-content, .sidebar, #login-screen, #scrollTopBtn) { visibility: hidden; }
+    </style>
+    <link rel="stylesheet" href="style.css?v=20261206-loading-fix">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=optional" rel="stylesheet">
@@ -21,7 +32,7 @@
     <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
     <script defer src="data.js"></script>
-    <script defer src="app.js"></script>
+    <script defer src="app.js?v=20261206-loading-fix"></script>
 </head>
 
 <body class="lang-ko hide-details app-starting">

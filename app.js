@@ -3388,7 +3388,7 @@ expressionSearchMore.addEventListener('click', () => {
                 sessionRecordCache.forEach(url => URL.revokeObjectURL(url));
                 sessionRecordCache.clear();
                 loginScreen.style.display = 'flex';
-                document.body.classList.remove('app-starting');
+                setAppStarting(false);
                 const savedId = localStorage.getItem('stackup_v2_saved_id');
                 if (savedId) {
                     document.getElementById('user-id').value = savedId;
@@ -3400,6 +3400,11 @@ expressionSearchMore.addEventListener('click', () => {
         showStartupError(error);
     }
 
+    function setAppStarting(starting) {
+        document.getElementById('app-loading').hidden = !starting;
+        document.body.classList.toggle('app-starting', starting);
+    }
+
     function showStartupError(error) {
         console.error('스택업 시작 오류:', error);
         document.getElementById('app-loading-message').textContent = '학습 화면을 불러오지 못했어요.';
@@ -3409,7 +3414,7 @@ expressionSearchMore.addEventListener('click', () => {
     async function initializeSignedInHome(user) {
         currentUserUid = user.uid;
         progressReady = false;
-        document.body.classList.add('app-starting');
+        setAppStarting(true);
         try {
             const [profile, allowed] = await Promise.all([
                 userDocument(user.uid).get({ source: 'server' }),
@@ -3431,7 +3436,7 @@ expressionSearchMore.addEventListener('click', () => {
             showEntryScreen();
             headerActions.hidden = false;
             loginScreen.style.display = 'none';
-            document.body.classList.remove('app-starting');
+            setAppStarting(false);
             setFirstPasswordChange(profileData.passwordChanged === false);
 
             if (profile.exists && !testMode) {
