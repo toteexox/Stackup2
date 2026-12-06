@@ -29,7 +29,7 @@
         #app-startup-error[hidden] { display: none; }
         .app-starting > :is(.main-content, .sidebar, #login-screen, #scrollTopBtn) { visibility: hidden; }
     </style>
-    <link rel="stylesheet" href="style.css?v=20261207-lht-fix">
+    <link rel="stylesheet" href="style.css?v=20261207-lht-app">
     <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -38,7 +38,7 @@
     <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
     <script defer src="data.js"></script>
-    <script defer src="app.js?v=20261207-lht-fix"></script>
+    <script defer src="app.js?v=20261207-lht-app"></script>
 </head>
 
 <body class="lang-ko hide-details app-starting">
@@ -735,6 +735,31 @@
     </form>
 </dialog>
 <div id="scrollTopBtn">🔝</div>
+<dialog id="sentence-print-preview" aria-labelledby="sentence-print-preview-title">
+    <header class="sentence-print-toolbar">
+        <h2 id="sentence-print-preview-title">A4 PDF 미리보기</h2>
+        <div class="sentence-print-actions">
+            <button type="button" id="sentence-print-start" disabled>PDF 저장</button>
+            <form method="dialog">
+                <button type="submit" autofocus>닫기</button>
+            </form>
+        </div>
+    </header>
+    <p id="sentence-print-status" role="status"></p>
+    <div id="sentence-print-scroll" tabindex="0" aria-label="문장 목록 미리보기"></div>
+</dialog>
+<dialog id="sentence-pdf-save" class="quiz-tool-dialog" aria-labelledby="sentence-pdf-save-title">
+    <form method="dialog">
+        <h2 id="sentence-pdf-save-title">PDF 저장</h2>
+        <p id="sentence-pdf-name"></p>
+        <p id="sentence-pdf-save-status" role="status"></p>
+        <div class="study-actions">
+            <button type="button" class="study-action" id="sentence-pdf-download">다운로드</button>
+            <button type="button" class="study-action" id="sentence-pdf-share" hidden>공유 메뉴 열기</button>
+            <button type="submit" class="study-action">닫기</button>
+        </div>
+    </form>
+</dialog>
 <template id="stackup-writing-view">
 <style>
 :host {
@@ -962,6 +987,7 @@ button[aria-pressed="true"]:not(.pin):hover,.primary:hover:not(:disabled) { back
 #hint-form input { display:block; width:100%; padding:8px 10px; border:1px solid #b8c4ce; border-radius:8px; color:var(--ink); background:#fff; font-size:16px; }
 
 :host { display:block; background:transparent; }
+:host([hidden]) { display:none !important; }
 .frame-main { width:100%; padding:0 0 30px; }
 #save-status:empty { display:none; }
 #hint-add { height:32px; min-height:32px; padding:6px 12px; border-radius:10px; border:0; background:#fff; color:#1d4ed8; box-shadow:0 2px 8px #182e521f; font-size:13px; font-weight:700; }
@@ -969,6 +995,16 @@ button[aria-pressed="true"]:not(.pin):hover,.primary:hover:not(:disabled) { back
 #workbook-refs li { text-align:center; justify-items:center; }
 .progress-stops button[aria-current="step"]::after { width:calc(100% - 12px); height:4px; bottom:2px; }
 .index button[aria-current="page"],.index button[aria-current="page"]:hover { background:#e5effc; }
+.text-area-resize { display:none; }
+@media (pointer:coarse), (max-width:600px) {
+ textarea { resize:none; }
+ .text-area-resize {
+    display:block; justify-self:end; margin:0 0 0 auto; min-height:28px; width:44px; height:28px;
+    padding:0; border:0; border-radius:6px; background:#edf3ff; color:#345b8b;
+    font-size:1.15rem; font-weight:700; line-height:1; touch-action:none; user-select:none; cursor:ns-resize;
+ }
+ textarea[hidden] + .text-area-resize { display:none; }
+}
 </style>
 
 

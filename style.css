@@ -1735,3 +1735,17 @@ body.hide-details #main-study-container .study-context-memo { display: none; }
 #admin-reset-dialog .admin-reset-danger { background: #f59f00; color: #322100; }
 #admin-reset-dialog { width: min(360px, calc(100vw - 28px)); border-radius: 20px; }
 #admin-reset-dialog .reset-options small { display: none; }
+
+/* The writing component stays out of the layout when another tab is open. */
+#stackup-writing[hidden] { display:none !important; }
+
+.text-area-resize { display:none; }
+@media (pointer:coarse), (max-width:600px) {
+ textarea { resize:none; }
+ .text-area-resize {
+    display:block; justify-self:end; margin:0 0 0 auto; min-height:28px; width:44px; height:28px;
+    padding:0; border:0; border-radius:6px; background:#edf3ff; color:#345b8b;
+    font-size:1.15rem; font-weight:700; line-height:1; touch-action:none; user-select:none; cursor:ns-resize;
+ }
+ textarea[hidden] + .text-area-resize { display:none; }
+}
