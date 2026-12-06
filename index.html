@@ -14,17 +14,15 @@
     <link rel="manifest" href="manifest.json">
 
     <style>
-        #app-loading {
-            display: none; position: fixed; inset: 0; z-index: 10000;
+        #app-startup-error {
+            position: fixed; inset: 0; z-index: 10000; display: grid;
             align-content: center; justify-items: center; gap: 8px; padding: 16px;
             background: #edf4ff; color: #244775; text-align: center;
         }
-        .app-starting > #app-loading:not([hidden]) { display: grid; }
-        #app-loading strong { font-size: 24px; }
-        #app-loading-message { margin: 0; font-size: 14px; }
+        #app-startup-error[hidden] { display: none; }
         .app-starting > :is(.main-content, .sidebar, #login-screen, #scrollTopBtn) { visibility: hidden; }
     </style>
-    <link rel="stylesheet" href="style.css?v=20261206-mypage-tooltips">
+    <link rel="stylesheet" href="style.css?v=20261206-beige-tooltips">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=optional" rel="stylesheet">
@@ -32,15 +30,14 @@
     <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
     <script defer src="data.js"></script>
-    <script defer src="app.js?v=20261206-loading-fix"></script>
+    <script defer src="app.js?v=20261206-direct-home"></script>
 </head>
 
 <body class="lang-ko hide-details app-starting">
     <div class="ios-pwa-status-surface" aria-hidden="true"></div>
-    <div id="app-loading">
-        <strong>Stack Up</strong>
-        <p id="app-loading-message" role="status">학습 화면을 준비하고 있어요.</p>
-        <button id="app-loading-retry" type="button" class="study-action" onclick="location.reload()" hidden>다시 시도</button>
+    <div id="app-startup-error" hidden>
+        <p role="alert">학습 화면을 불러오지 못했어요.</p>
+        <button type="button" class="study-action" onclick="location.reload()">다시 시도</button>
     </div>
 
     <div id="login-screen">
@@ -182,12 +179,13 @@
                     <div class="mypage-heading">
                         <h2 class="section-title">마이페이지</h2>
                         <div class="mypage-tools">
-                            <button type="button" id="admin-open-test" class="study-action mypage-icon" aria-label="테스트 모드 열기" onclick="switchTestMode(true)" hidden>👾</button>
-                            <button id="member-admin-button" type="button" class="study-action mypage-icon" aria-label="관리자 화면" aria-haspopup="dialog" onclick="openMemberAdmin()" hidden>👑</button>
+                            <button type="button" id="admin-open-test" class="study-action mypage-icon" aria-label="테스트 모드 열기" onclick="switchTestMode(true)" hidden>👾<span class="mypage-tooltip" aria-hidden="true">테스트 모드</span></button>
+                            <button id="member-admin-button" type="button" class="study-action mypage-icon" aria-label="관리자 화면" aria-haspopup="dialog" onclick="openMemberAdmin()" hidden>👑<span class="mypage-tooltip" aria-hidden="true">관리자</span></button>
                             <button type="button" class="study-action mypage-icon mypage-gear" aria-label="학습 설정" aria-haspopup="dialog"
-                                onclick="document.getElementById('mypage-settings').showModal()">⚙️</button>
+                                onclick="document.getElementById('mypage-settings').showModal()">⚙️<span class="mypage-tooltip" aria-hidden="true">설정</span></button>
                             <button type="button" class="study-action mypage-icon mypage-logout" aria-label="로그아웃" onclick="handleLogout()">
                                 <span class="logout-icon" aria-hidden="true"><span class="logout-arrow"></span></span>
+                                <span class="mypage-tooltip" aria-hidden="true">로그아웃</span>
                             </button>
                         </div>
                     </div>

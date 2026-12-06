@@ -469,6 +469,50 @@ function startHomeMission(action, button) {
     else if (mission.date > FIRST_MISSION) startDailyReview(mission, button);
 }
 
+const HOME_PREVIEW_KEY = 'stackup.home-preview.v1';
+const HOME_PREVIEW_SECTIONS = ['today-missions', 'tracker-chapters'];
+const HOME_PREVIEW_TAGS = new Set(['article', 'button', 'div', 'h3', 'p', 'section', 'span', 'strong']);
+
+function cacheHomePreview(date) {
+    function snapshot(node) {
+        if (node.nodeType === Node.TEXT_NODE) return node.textContent;
+        if (!HOME_PREVIEW_TAGS.has(node.localName)) return '';
+        return [node.localName, node.className, node.dataset.rating || '', node.disabled === true,
+            [...node.childNodes].map(snapshot)];
+    }
+    try {
+        sessionStorage.setItem(HOME_PREVIEW_KEY, JSON.stringify({
+            uid: currentUserUid, date,
+            sections: HOME_PREVIEW_SECTIONS.map(id => [...document.getElementById(id).childNodes].map(snapshot))
+        }));
+    } catch {
+        // The home screen still works when session storage is unavailable.
+    }
+}
+
+function readHomePreview(uid) {
+    function restore(snapshot) {
+        if (typeof snapshot === 'string') return document.createTextNode(snapshot);
+        const [tag, className, rating, disabled, children] = snapshot;
+        if (!HOME_PREVIEW_TAGS.has(tag)) throw new Error('Invalid home preview');
+        const node = element(tag, className);
+        if (rating) node.dataset.rating = rating;
+        if (tag === 'button') {
+            node.type = 'button';
+            node.disabled = disabled === true;
+        }
+        node.append(...children.map(restore));
+        return node;
+    }
+    try {
+        const cached = JSON.parse(sessionStorage.getItem(HOME_PREVIEW_KEY));
+        if (cached?.uid !== uid || cached.date !== kstDay() || cached.sections.length !== HOME_PREVIEW_SECTIONS.length) return null;
+        return cached.sections.map(section => section.map(restore));
+    } catch {
+        return null;
+    }
+}
+
 function renderStackUpHome() {
     expireMissionRecordings();
     const board = document.getElementById('today-missions');
@@ -645,6 +689,7 @@ function renderStackUpHome() {
         tracker.append(box);
     }
     if (missionCalendar.open) renderMissionCalendar();
+    if (progressReady && currentUserUid && !testMode && !mission?.makeup && date === today) cacheHomePreview(today);
 }
 
 function renderMissionCalendar() {
@@ -1570,9 +1615,9 @@ async function completeJubReview() {
 
 setInterval(() => {
     if (expireMissionRecordings()) {
-        if (entryScreen.style.display === 'flex') renderStackUpHome();
+        if (progressReady && entryScreen.style.display === 'flex') renderStackUpHome();
     }
-    if (entryScreen.style.display !== 'flex') return;
+    if (!progressReady || entryScreen.style.display !== 'flex') return;
     if (!document.querySelector('dialog[open]')) offerPreviousMission(kstDay(), previousGraceMission());
     if (renderedHomeDate !== (displayedHomeMission()?.date || kstDay()) || renderedCalendarDay !== kstDay() ||
         displayedMissionGraceDay !== (previousGraceMission()?.date || '')) {
@@ -3388,7 +3433,10 @@ expressionSearchMore.addEventListener('click', () => {
                 sessionRecordCache.forEach(url => URL.revokeObjectURL(url));
                 sessionRecordCache.clear();
                 loginScreen.style.display = 'flex';
-                setAppStarting(false);
+                document.querySelector('.main-content').inert = false;
+                document.getElementById('app-startup-error').hidden = true;
+                document.body.classList.remove('app-starting');
+                try { sessionStorage.removeItem(HOME_PREVIEW_KEY); } catch { /* Session storage is optional. */ }
                 const savedId = localStorage.getItem('stackup_v2_saved_id');
                 if (savedId) {
                     document.getElementById('user-id').value = savedId;
@@ -3400,22 +3448,26 @@ expressionSearchMore.addEventListener('click', () => {
         showStartupError(error);
     }
 
-    function setAppStarting(starting) {
-        document.getElementById('app-loading').hidden = !starting;
-        document.body.classList.toggle('app-starting', starting);
-    }
-
     function showStartupError(error) {
         console.error('스택업 시작 오류:', error);
-        document.getElementById('app-loading-message').textContent = '학습 화면을 불러오지 못했어요.';
-        document.getElementById('app-loading-retry').hidden = false;
+        document.getElementById('app-startup-error').hidden = false;
     }
 
     async function initializeSignedInHome(user) {
         currentUserUid = user.uid;
         progressReady = false;
-        setAppStarting(true);
+        document.body.classList.add('app-starting');
+        const main = document.querySelector('.main-content');
         try {
+            const preview = requestedTestMode ? null : readHomePreview(user.uid);
+            if (preview) {
+                main.inert = true;
+                showEntryScreen(preview);
+                headerActions.hidden = false;
+                loginScreen.style.display = 'none';
+                document.body.classList.remove('app-starting');
+            }
+            const recordings = requestedTestMode ? null : restoreMissionRecordings(user.uid);
             const [profile, allowed] = await Promise.all([
                 userDocument(user.uid).get({ source: 'server' }),
                 checkAdminAccess(user.uid)
@@ -3429,14 +3481,16 @@ expressionSearchMore.addEventListener('click', () => {
             loadTestDate();
             const profileData = profile.data() || {};
             const progress = testMode ? readTestProgress() : profileData;
-            await restoreMissionRecordings(user.uid);
+            await (recordings || restoreMissionRecordings(user.uid));
             if (auth.currentUser?.uid !== user.uid) return;
 
             applyLoadedProgress(progress);
-            showEntryScreen();
+            if (preview) renderStackUpHome();
+            else showEntryScreen();
+            main.inert = false;
             headerActions.hidden = false;
             loginScreen.style.display = 'none';
-            setAppStarting(false);
+            document.body.classList.remove('app-starting');
             setFirstPasswordChange(profileData.passwordChanged === false);
 
             if (profile.exists && !testMode) {
@@ -3545,7 +3599,7 @@ expressionSearchMore.addEventListener('click', () => {
         }
     }
 
-    function showEntryScreen() {
+    function showEntryScreen(preview = null) {
         currentAppMode = 'home';
         isQuizMode = false;
         syncMainModeTabs('home');
@@ -3558,7 +3612,14 @@ expressionSearchMore.addEventListener('click', () => {
         document.body.classList.remove('mission-study', 'mission-quiz', 'tracker-study');
         document.getElementById('home-mission-notice').hidden = true;
         document.body.classList.add('stack-home');
-        renderStackUpHome();
+        if (preview) {
+            document.getElementById('today-heading').textContent = '🔥 오늘의 미션';
+            document.getElementById('mission-back-today').hidden = true;
+            document.getElementById('home-mission-audio').hidden = true;
+            HOME_PREVIEW_SECTIONS.forEach((id, index) => document.getElementById(id).replaceChildren(...preview[index]));
+        } else {
+            renderStackUpHome();
+        }
         // 엔트리 화면 진입 시 상단 모드 탭 보이지 않게 숨기기
         const topLeftModes = document.getElementById('top-left-modes');
         if (topLeftModes) topLeftModes.style.display = 'flex';

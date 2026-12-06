@@ -1346,18 +1346,16 @@ body:not(.stack-home) #main-scroll-area { padding-top: 12px !important; }
     width: 40px; height: 40px; padding: 0; font-size: 20px; line-height: 1;
     background: transparent; border: 0;
 }
-.mypage-tools > button[aria-label] { position: relative; }
-.mypage-tools > button[aria-label]:not([title])::after {
-    content: attr(aria-label); display: none; position: absolute; z-index: 2;
+.mypage-tools > .mypage-icon { position: relative; }
+.mypage-tooltip {
+    display: none; position: absolute; z-index: 2; width: max-content;
     top: calc(100% + 4px); left: 50%; transform: translateX(-50%);
-    padding: 6px 8px; border-radius: 6px; background: #26354a; color: #fff;
-    font-size: 12px; font-weight: 700; line-height: 1.25; white-space: nowrap; pointer-events: none;
+    padding: 4px 6px; border: 1px solid #e4d4b9; border-radius: 5px;
+    background: #f6ebd6; color: #4b3929; font-size: 10px; font-weight: 600;
+    line-height: 1.25; white-space: nowrap; pointer-events: none;
 }
-.mypage-tools > button[aria-label]:not([title]):focus-visible::after { display: block; }
-@media (hover: hover) {
-    .mypage-tools > button[aria-label]:not([title]):hover::after { display: block; }
-}
-.mypage-tools > .mypage-logout[aria-label]::after { left: auto; right: 0; transform: none; }
+.mypage-tools > .mypage-icon:is(:hover, :focus-visible) > .mypage-tooltip { display: block; }
+.mypage-logout > .mypage-tooltip { left: auto; right: 0; transform: none; }
 .mypage-tools .mypage-logout {
     color: #111;
 }
