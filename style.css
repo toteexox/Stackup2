@@ -1190,16 +1190,22 @@ body.mission-study #study-tuktak-button { display: none; }
 #jub-edit-status { flex: 1; min-width: 0; }
 .jub-editor-actions button { flex-shrink: 0; }
 #jub-edit-dialog label { color: #475569; font-size: 13px; font-weight: 800; }
-.jub-editor-english { position: relative; }
-.jub-editor-english #jub-edit-english { display: block; padding-inline-end: 54px; }
+.jub-editor-english-heading {
+    display: flex; justify-content: space-between; align-items: end; gap: 8px;
+}
 #jub-dictionary-open {
-    position: absolute; inset-block-start: 6px; inset-inline-end: 6px;
-    min-width: 38px; min-height: 38px; padding: 0; border: 1px solid #c6d6ee;
+    min-width: 44px; min-height: 44px; padding: 0; border: 1px solid #c6d6ee;
     border-radius: 8px; background: #eef5ff; cursor: pointer;
 }
 #jub-generated-fields:not([hidden]) { display: grid; gap: 8px; }
-#jub-dictionary-dialog { width: min(390px, calc(100vw - 28px)); }
-#jub-dictionary-query { width: 100%; padding: 9px; border: 1px solid #c6d6ee; border-radius: 8px; font: inherit; }
+#jub-dictionary-dialog { width: min(440px, calc(100vw - 28px)); max-height: calc(100dvh - 28px); }
+.jub-dictionary-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+#jub-dictionary-query { min-width: 0; padding: 9px; border: 1px solid #c6d6ee; border-radius: 8px; font: inherit; font-size: 16px; }
+#jub-dictionary-status, .jub-dictionary-source { color: #475569; }
+#jub-dictionary-result-title { margin: 0; font-size: 17px; }
+#jub-dictionary-definitions { margin: 8px 0; padding-inline-start: 23px; max-height: 38dvh; overflow-y: auto; }
+#jub-dictionary-definitions li { padding: 4px 0; overflow-wrap: anywhere; line-height: 1.45; }
+.jub-dictionary-source { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; }
 #jub-edit-ipa { width: 100%; padding: 9px; border: 1px solid #c6d6ee; border-radius: 8px; font: inherit; }
 #jub-generate {
     min-height: 42px; border: 1px solid #a5d8ff; border-radius: 10px;

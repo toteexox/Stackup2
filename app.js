@@ -2745,8 +2745,13 @@ const jubIpa = jubEditorForm.elements.ipa;
 const jubGeneratedFields = document.getElementById('jub-generated-fields');
 const jubStatus = document.getElementById('jub-edit-status');
 const jubGenerate = document.getElementById('jub-generate');
+const jubDictionaryDialog = document.getElementById('jub-dictionary-dialog');
+const jubDictionaryQuery = document.getElementById('jub-dictionary-query');
+const jubDictionaryStatus = document.getElementById('jub-dictionary-status');
+const jubDictionaryResults = document.getElementById('jub-dictionary-results');
 let jubDraft;
 let jubDictionaryRequest;
+let jubLookupRequest;
 
 function jubsForOriginal(chapter, english) {
     return savedJubs.filter(jub => jub.ch === chapter && (jub.originalEng || jub.eng) === english);
@@ -2839,11 +2844,105 @@ function resetJubGeneratedFields(draft) {
 }
 
 function openJubDictionary() {
-    const dialog = document.getElementById('jub-dictionary-dialog');
-    const query = document.getElementById('jub-dictionary-query');
-    query.value = jubEnglish.value.slice(jubEnglish.selectionStart, jubEnglish.selectionEnd).trim();
-    dialog.showModal();
-    query.select();
+    jubLookupRequest?.abort();
+    jubDictionaryQuery.value = jubEnglish.value.slice(jubEnglish.selectionStart, jubEnglish.selectionEnd).trim().slice(0, 80);
+    jubDictionaryStatus.textContent = '';
+    jubDictionaryResults.hidden = true;
+    jubDictionaryDialog.showModal();
+    jubDictionaryQuery.select();
+}
+
+jubDictionaryDialog.addEventListener('close', () => {
+    if (!jubDictionaryDialog.open) jubLookupRequest?.abort();
+});
+
+function jubDictionaryDefinitions(html, language) {
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    const languageMarker = template.content.getElementById(language);
+    const heading = languageMarker?.closest('h2');
+    if (!heading) return [];
+
+    const partOfSpeech = /^(?:Noun|Proper_noun|Verb|Adjective|Adverb|Pronoun|Determiner|Interjection|Conjunction|Preposition|Postposition|Particle|Numeral|Classifier|Counter|Abbreviation|Phrase|Proverb|Idiom|Prefix|Suffix|Affix)(?:_\d+)?$/i;
+    const definitions = new Set();
+    let inDefinitionSection = false;
+    for (let block = (heading.closest('.mw-heading') || heading).nextElementSibling; block; block = block.nextElementSibling) {
+        const title = block.matches('h2,h3,h4,h5,h6') ? block
+            : block.matches('.mw-heading') ? block.querySelector('h2,h3,h4,h5,h6') : null;
+        if (title?.tagName === 'H2') break;
+        if (title) inDefinitionSection = partOfSpeech.test(title.id || title.querySelector('.mw-headline')?.id);
+        if (!inDefinitionSection || !block.matches('ol')) continue;
+        for (const item of block.children) {
+            if (!item.matches('li')) continue;
+            const definition = item.cloneNode(true);
+            definition.querySelectorAll('dl, ul, ol, style, script, sup.reference').forEach(child => child.remove());
+            const text = definition.textContent.replace(/\s+/g, ' ').trim();
+            if (text) definitions.add(text);
+            if (definitions.size === 8) return [...definitions];
+        }
+    }
+    return [...definitions];
+}
+
+async function fetchJubDictionary(term, language, signal) {
+    const params = new URLSearchParams({
+        action: 'parse', prop: 'text', format: 'json', formatversion: '2',
+        origin: '*', redirects: '1', disableeditsection: '1', page: term
+    });
+    const response = await fetch('https://en.wiktionary.org/w/api.php?' + params, {
+        signal, credentials: 'omit', referrerPolicy: 'no-referrer'
+    });
+    if (!response.ok) throw new Error('Dictionary request failed');
+    const data = await response.json();
+    if (data.error?.code === 'missingtitle' || data.error?.code === 'invalidtitle') return null;
+    if (!data.parse?.text) throw new Error('Dictionary entry unavailable');
+    const definitions = jubDictionaryDefinitions(data.parse.text, language);
+    return definitions.length ? { title: data.parse.title || term, definitions } : null;
+}
+
+async function searchJubDictionary(event) {
+    event.preventDefault();
+    jubLookupRequest?.abort();
+    jubLookupRequest = null;
+    jubDictionaryResults.hidden = true;
+    const term = jubDictionaryQuery.value.trim().normalize('NFC');
+    if (!term) {
+        jubDictionaryStatus.textContent = '검색할 단어를 입력해 주세요.';
+        jubDictionaryQuery.focus();
+        return;
+    }
+    const request = new AbortController();
+    jubLookupRequest = request;
+    jubDictionaryStatus.textContent = '검색 중…';
+    const timeout = setTimeout(() => request.abort(), 10000);
+
+    try {
+        const language = /\p{Script=Hangul}/u.test(term) ? 'Korean' : 'English';
+        let entry = await fetchJubDictionary(term, language, request.signal);
+        if (!entry && language === 'English' && term.toLowerCase() !== term) {
+            entry = await fetchJubDictionary(term.toLowerCase(), language, request.signal);
+        }
+        if (request !== jubLookupRequest || !jubDictionaryDialog.open) return;
+        if (!entry) {
+            jubDictionaryStatus.textContent = '뜻을 찾지 못했어요. 한국어 동사나 형용사는 기본형으로 검색해 보세요.';
+            return;
+        }
+        document.getElementById('jub-dictionary-result-title').textContent = entry.title;
+        document.getElementById('jub-dictionary-definitions').replaceChildren(
+            ...entry.definitions.map(definition => element('li', '', definition))
+        );
+        document.getElementById('jub-dictionary-source').href =
+            'https://en.wiktionary.org/wiki/' + encodeURIComponent(entry.title);
+        jubDictionaryStatus.textContent = '';
+        jubDictionaryResults.hidden = false;
+    } catch {
+        if (request === jubLookupRequest && jubDictionaryDialog.open) {
+            jubDictionaryStatus.textContent = '사전 결과를 불러오지 못했어요. 잠시 후 다시 검색해 주세요.';
+        }
+    } finally {
+        clearTimeout(timeout);
+        if (request === jubLookupRequest) jubLookupRequest = null;
+    }
 }
 
 function jubIconButton(label, action) {

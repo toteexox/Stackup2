@@ -22,7 +22,7 @@
         #app-startup-error[hidden] { display: none; }
         .app-starting > :is(.main-content, .sidebar, #login-screen, #scrollTopBtn) { visibility: hidden; }
     </style>
-    <link rel="stylesheet" href="style.css?v=20261206-learning-lists-editor">
+    <link rel="stylesheet" href="style.css?v=20261206-dictionary-popup">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=optional" rel="stylesheet">
@@ -30,7 +30,7 @@
     <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
     <script defer src="data.js"></script>
-    <script defer src="app.js?v=20261206-mic-capture"></script>
+    <script defer src="app.js?v=20261206-dictionary-popup"></script>
 </head>
 
 <body class="lang-ko hide-details app-starting">
@@ -384,11 +384,11 @@
             <h2 id="jub-edit-title">문장 변형하기</h2>
             <button type="button" class="jub-editor-close" aria-label="닫기" onclick="this.closest('dialog').close()">×</button>
         </div>
-        <label for="jub-edit-english">영어 문장</label>
-        <div class="jub-editor-english">
-            <textarea id="jub-edit-english" name="english" rows="2" lang="en" required></textarea>
-            <button type="button" id="jub-dictionary-open" onclick="openJubDictionary()" aria-haspopup="dialog" aria-label="영어사전 검색" title="영어사전 검색">🔤</button>
+        <div class="jub-editor-english-heading">
+            <label for="jub-edit-english">영어 문장</label>
+            <button type="button" id="jub-dictionary-open" onclick="openJubDictionary()" aria-haspopup="dialog" aria-controls="jub-dictionary-dialog" aria-label="사전 검색" title="사전 검색">🔤</button>
         </div>
+        <textarea id="jub-edit-english" name="english" rows="2" lang="en" required></textarea>
         <button type="button" id="jub-generate" onclick="generateJubEditorDetails()">🪄 해석/발음기호 자동 생성</button>
         <details class="jub-generation-note">
             <summary>자동 생성 방식</summary>
@@ -412,15 +412,24 @@
 </dialog>
 
 <dialog id="jub-dictionary-dialog" class="quiz-tool-dialog" aria-labelledby="jub-dictionary-title">
-    <form action="https://dictionary.cambridge.org/search/english/direct/" method="get" target="_blank" rel="noopener noreferrer">
+    <form onsubmit="searchJubDictionary(event)">
         <div class="jub-editor-header">
-            <h2 id="jub-dictionary-title">🔤 영어사전 검색</h2>
+            <h2 id="jub-dictionary-title">🔤 사전 검색</h2>
             <button type="button" class="jub-editor-close" aria-label="닫기" onclick="this.closest('dialog').close()">×</button>
         </div>
-        <label for="jub-dictionary-query">영어 단어 또는 구</label>
-        <input id="jub-dictionary-query" name="q" type="search" lang="en" required autofocus>
-        <div class="study-actions">
-            <button type="submit">Cambridge 사전에서 검색 ↗</button>
+        <label for="jub-dictionary-query">한글 또는 영어 단어</label>
+        <div class="jub-dictionary-search">
+            <input id="jub-dictionary-query" name="q" type="search" maxlength="80" placeholder="예  사랑하다, practice" required autofocus>
+            <button type="submit" class="study-action">검색</button>
+        </div>
+        <p id="jub-dictionary-status" role="status"></p>
+        <div id="jub-dictionary-results" hidden>
+            <h3 id="jub-dictionary-result-title"></h3>
+            <ol id="jub-dictionary-definitions" lang="en"></ol>
+            <div class="jub-dictionary-source">
+                <a id="jub-dictionary-source" target="_blank" rel="noopener noreferrer">위키낱말사전 원문 ↗</a>
+                <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>
+            </div>
         </div>
     </form>
 </dialog>
