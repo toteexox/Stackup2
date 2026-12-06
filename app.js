@@ -3634,6 +3634,70 @@ const expressionSearchPageSize = 40;
 let expressionSearchCatalog;
 let expressionSearchMatches = [];
 let learningListKind = '';
+const writingHost = document.getElementById('stackup-writing');
+let writingWorkspace;
+let writingLoad;
+
+function loadWritingScript(file) {
+    return new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = file + '?v=1';
+        script.onload = resolve;
+        script.onerror = () => {
+            script.remove();
+            reject(new Error(file + ' 로딩 실패'));
+        };
+        document.head.append(script);
+    });
+}
+
+async function openWritingWorkspace() {
+    writingHost.hidden = false;
+    if (writingWorkspace) {
+        writingWorkspace.show();
+        return;
+    }
+    writingHost.textContent = '작문 연습장을 준비하고 있어요.';
+    try {
+        writingLoad ??= Promise.all([
+            typeof initStackUpWriting === 'function' || loadWritingScript('lht.js'),
+            typeof stackUpWritingWorkbook !== 'undefined' || loadWritingScript('lht-workbook.js'),
+            fetch('lht-view.html?v=1').then(response => {
+                if (!response.ok) throw new Error('작문 화면을 불러오지 못했어요.');
+                return response.text();
+            })
+        ]);
+        const [, , markup] = await writingLoad;
+        if (currentAppMode !== 'lht' || !currentUserUid) return;
+        writingHost.textContent = '';
+        writingWorkspace ??= initStackUpWriting({
+            host: writingHost,
+            accountId: () => currentUserUid && (testMode ? 'test:' + currentUserUid : currentUserUid),
+            workbook: stackUpWritingWorkbook,
+            markup,
+            catalog: () => {
+                const entries = [...getExpressionSearchCatalog(), ...savedJubs.filter(jub => jub?.ch)
+                    .map(jub => expressionSearchEntry(makeJubCard(jub), '줍줍'))];
+                const seen = new Set();
+                return entries.flatMap(entry => {
+                    if (!entry.english || !entry.korean || seen.has(entry.english)) return [];
+                    seen.add(entry.english);
+                    return [{english: entry.english, korean: entry.korean, chapter: entry.card.wk, part: entry.area}];
+                });
+            }
+        });
+        writingWorkspace.show();
+    } catch (error) {
+        writingLoad = null;
+        if (currentAppMode !== 'lht') return;
+        writingHost.textContent = '작문 연습장을 열지 못했어요. LHT 탭을 다시 눌러 주세요.';
+        console.error(error);
+    }
+}
+function hideWritingWorkspace() {
+    writingWorkspace?.hide();
+    writingHost.hidden = true;
+}
 const learningListNames = { originals: '줍줍 문장', variants: '변형 문장', memos: '상황 메모' };
 
 function normalizeExpressionSearch(text) {
@@ -3705,10 +3769,15 @@ function refreshExpressionSearch() {
         ...getExpressionSearchCatalog(), ...savedJubs.filter(jub => jub?.ch).map(jub =>
             expressionSearchEntry(makeJubCard(jub), '줍줍'))
     ];
-    expressionSearchMatches = entries.filter(entry =>
-        !query || entry.englishSearch.includes(query) || entry.koreanSearch.includes(query) ||
-        (learningListKind === 'memos' && normalizeExpressionSearch(entry.memo).includes(query))
-    );
+    const alternate = typeof stackUpPredicatePattern === 'function' ? stackUpPredicatePattern(query) : null;
+    const exact = [];
+    const inflected = [];
+    for (const entry of entries) {
+        const memo = learningListKind === 'memos' ? normalizeExpressionSearch(entry.memo) : '';
+        if (!query || entry.englishSearch.includes(query) || entry.koreanSearch.includes(query) || memo.includes(query)) exact.push(entry);
+        else if (alternate && (alternate.test(entry.koreanSearch) || alternate.test(memo))) inflected.push(entry);
+    }
+    expressionSearchMatches = [...exact, ...inflected];
     const count = expressionSearchMatches.length.toLocaleString('ko-KR');
     expressionSearchStatus.textContent = learningListKind
         ? (expressionSearchMatches.length ? `${count}${learningListKind === 'memos' ? '개' : '문장'}`
@@ -3870,6 +3939,8 @@ expressionSearchMore.addEventListener('click', () => {
                 await initializeSignedInHome(user);
             } else {
                 testMode = false;
+                writingWorkspace?.reset();
+                hideWritingWorkspace();
                 currentUserUid = null;
                 currentMemberId = '';
                 missionPromptOwner = '';
@@ -3915,9 +3986,10 @@ expressionSearchMore.addEventListener('click', () => {
         const main = document.querySelector('.main-content');
         try {
             const preview = requestedTestMode ? null : readHomePreview(user.uid);
-            if (preview) {
+            if (!requestedTestMode) {
                 main.inert = true;
-                showEntryScreen(preview);
+                const pending = element('p', 'mission-empty', '학습 기록을 불러오고 있어요.');
+                showEntryScreen(preview || [[pending], []]);
                 headerActions.hidden = false;
                 loginScreen.style.display = 'none';
                 document.body.classList.remove('app-starting');
@@ -3939,7 +4011,7 @@ expressionSearchMore.addEventListener('click', () => {
             currentMemberId = typeof profileData.userId === 'string' ? profileData.userId : '';
             const progress = testMode ? readTestProgress() : profileData;
             applyLoadedProgress(progress);
-            if (preview) renderStackUpHome();
+            if (!requestedTestMode) renderStackUpHome();
             else showEntryScreen();
             main.inert = false;
             headerActions.hidden = false;
@@ -4055,7 +4127,7 @@ expressionSearchMore.addEventListener('click', () => {
 
     // 💡 첫 진입 화면 제어 (엔트리 화면 모드 탭 완벽 숨김 + 스크롤 최상단 3단 리셋)
     function syncMainModeTabs(mode) {
-        for (const tab of ['study', 'quiz', 'jub']) {
+        for (const tab of ['study', 'quiz', 'jub', 'lht']) {
             const button = document.getElementById('btn-' + tab + '-mode');
             button.classList.toggle('active', mode === tab);
             button.setAttribute('aria-pressed', mode === tab);
@@ -4067,6 +4139,7 @@ expressionSearchMore.addEventListener('click', () => {
         isQuizMode = false;
         syncMainModeTabs('home');
         document.getElementById('jub-collection').hidden = true;
+        hideWritingWorkspace();
         quizOrigin = null;
         endAutoQuiz();
         dailyReview = null;
@@ -4186,6 +4259,7 @@ expressionSearchMore.addEventListener('click', () => {
         } else {
             updateMyPageStatisticsUI();
             document.getElementById('jub-collection').hidden = true;
+            hideWritingWorkspace();
             mainStudyContainer.style.display = 'none';
             quizSetupArea.style.display = 'none';
             quizPlayArea.style.display = 'none';
@@ -4418,6 +4492,16 @@ expressionSearchMore.addEventListener('click', () => {
 
         stopAll();
 
+        hideWritingWorkspace();
+        if (mode === 'lht') {
+            sidebar.style.display = 'none';
+            mainStudyContainer.style.display = 'none';
+            quizPlayArea.style.display = 'none';
+            quizSetupArea.style.display = 'none';
+            document.getElementById('main-scroll-area').scrollTop = 0;
+            void openWritingWorkspace();
+            return;
+        }
         if (mode === 'jub') {
             sidebar.style.display = 'none';
             mainStudyContainer.style.display = 'none';
