@@ -3369,53 +3369,7 @@ expressionSearchMore.addEventListener('click', () => {
 
         auth.onAuthStateChanged(async (user) => {
             if (user) {
-                currentUserUid = user.uid;
-                try {
-                    const profile = await userDocument(user.uid).get({ source: 'server' });
-                    if (auth.currentUser?.uid !== user.uid) return;
-                    if (requestedTestMode) {
-                        const allowed = await checkAdminAccess(user.uid);
-                        if (auth.currentUser?.uid !== user.uid) return;
-                        if (!allowed) {
-                            switchTestMode(false);
-                            return;
-                        }
-                        testMode = true;
-                    }
-                    setFirstPasswordChange(profile.data()?.passwordChanged === false);
-                    if (profile.exists && !testMode) void profile.ref.set({ lastLoginAt: new Date().toISOString() }, { merge: true }).catch(() => {});
-                } catch (error) {
-                    if (auth.currentUser?.uid !== user.uid) return;
-                    alert('계정 상태를 확인하지 못했어요. 인터넷에 연결한 뒤 다시 로그인해 주세요.');
-                    await auth.signOut();
-                    return;
-                }
-
-                loginScreen.style.display = 'none'; 
-                headerActions.hidden = false;
-
-                loadTestDate();
-                showEntryScreen();
-                fetchUserProgressFromFirestore();
-                if (!testMode) checkAdminAccess(user.uid);
-
-                // 💡 [수정] 모바일 기기의 모든 스크롤 속성을 강제로 0으로 리셋
-                const forceScrollTop = () => {
-                    if (!document.body.classList.contains('stack-home')) return;
-                    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-                    document.body.scrollTop = 0; 
-                    document.documentElement.scrollTop = 0;
-                    
-                    const scrollArea = document.getElementById('main-scroll-area');
-                    if (scrollArea) {
-                        scrollArea.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-                        scrollArea.scrollTop = 0;
-                    }
-                };
-                forceScrollTop();
-                setTimeout(forceScrollTop, 100);
-                setTimeout(forceScrollTop, 500);
-
+                await initializeSignedInHome(user);
             } else {
                 testMode = false;
                 currentUserUid = null;
@@ -3434,6 +3388,7 @@ expressionSearchMore.addEventListener('click', () => {
                 sessionRecordCache.forEach(url => URL.revokeObjectURL(url));
                 sessionRecordCache.clear();
                 loginScreen.style.display = 'flex';
+                document.body.classList.remove('app-starting');
                 const savedId = localStorage.getItem('stackup_v2_saved_id');
                 if (savedId) {
                     document.getElementById('user-id').value = savedId;
@@ -3441,7 +3396,51 @@ expressionSearchMore.addEventListener('click', () => {
                 }
             }
         });
-    } catch (error) { console.error("Firebase 초기화 에러:", error); }
+    } catch (error) {
+        showStartupError(error);
+    }
+
+    function showStartupError(error) {
+        console.error('스택업 시작 오류:', error);
+        document.getElementById('app-loading-message').textContent = '학습 화면을 불러오지 못했어요.';
+        document.getElementById('app-loading-retry').hidden = false;
+    }
+
+    async function initializeSignedInHome(user) {
+        currentUserUid = user.uid;
+        progressReady = false;
+        document.body.classList.add('app-starting');
+        try {
+            const [profile, allowed] = await Promise.all([
+                userDocument(user.uid).get({ source: 'server' }),
+                checkAdminAccess(user.uid)
+            ]);
+            if (auth.currentUser?.uid !== user.uid) return;
+            if (requestedTestMode && !allowed) {
+                switchTestMode(false);
+                return;
+            }
+            testMode = requestedTestMode;
+            loadTestDate();
+            const profileData = profile.data() || {};
+            const progress = testMode ? readTestProgress() : profileData;
+            await restoreMissionRecordings(user.uid);
+            if (auth.currentUser?.uid !== user.uid) return;
+
+            applyLoadedProgress(progress);
+            showEntryScreen();
+            headerActions.hidden = false;
+            loginScreen.style.display = 'none';
+            document.body.classList.remove('app-starting');
+            setFirstPasswordChange(profileData.passwordChanged === false);
+
+            if (profile.exists && !testMode) {
+                void profile.ref.set({ lastLoginAt: new Date().toISOString() }, { merge: true }).catch(() => {});
+            }
+        } catch (error) {
+            if (auth.currentUser?.uid === user.uid) showStartupError(error);
+        }
+    }
 
     let isShadowing = localStorage.getItem('stackup_v2_shadowing') === 'true', 
         isQuizMode = false,
@@ -3601,6 +3600,15 @@ expressionSearchMore.addEventListener('click', () => {
         return db.collection('studyUsers').doc(uid);
     }
 
+    function applyLoadedProgress(data) {
+        cardStats = data.cardStats || {};
+        cardMemos = data.cardMemos || {};
+        savedJubs = Array.isArray(data.jubs) ? data.jubs : [];
+        jubRewards = data.jubRewards || {};
+        loadMissionState(data);
+        progressReady = true;
+    }
+
     async function fetchUserProgressFromFirestore() {
         const uid = currentUserUid;
         progressReady = false;
@@ -3611,14 +3619,9 @@ expressionSearchMore.addEventListener('click', () => {
         try {
             const data = await readProgressDocument(uid);
             if (uid !== currentUserUid) return;
-            cardStats = data.cardStats || {};
-            cardMemos = data.cardMemos || {};
-            savedJubs = Array.isArray(data.jubs) ? data.jubs : [];
-            jubRewards = data.jubRewards || {};
-            loadMissionState(data);
             await restoreMissionRecordings(uid);
             if (uid !== currentUserUid) return;
-            progressReady = true;
+            applyLoadedProgress(data);
             renderStackUpHome();
             updateMyPageStatisticsUI();
             renderJubCollection();

@@ -2,7 +2,6 @@
 <html lang="ko">
 <head>
     <meta charset="UTF-8">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>Stack Up</title>
 
@@ -14,19 +13,24 @@
     <meta name="apple-mobile-web-app-title" content="Stack Up">
     <link rel="manifest" href="manifest.json">
 
-    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-    
-
-    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-functions-compat.js"></script>
-    <script src="data.js"></script>
-
     <link rel="stylesheet" href="style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=optional" rel="stylesheet">
+    <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+    <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+    <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+    <script defer src="data.js"></script>
+    <script defer src="app.js"></script>
 </head>
 
-<body class="lang-ko hide-details">
+<body class="lang-ko hide-details app-starting">
     <div class="ios-pwa-status-surface" aria-hidden="true"></div>
+    <div id="app-loading">
+        <strong>Stack Up</strong>
+        <p id="app-loading-message" role="status">학습 화면을 준비하고 있어요.</p>
+        <button id="app-loading-retry" type="button" class="study-action" onclick="location.reload()" hidden>다시 시도</button>
+    </div>
 
     <div id="login-screen">
         <div class="login-card">
@@ -62,7 +66,6 @@
                 <div class="header-actions" id="header-actions" hidden>
                     <button type="button" id="expression-search-button" aria-label="단어·표현 검색" title="단어·표현 검색"
                         aria-haspopup="dialog" aria-controls="expression-search-dialog" onclick="openExpressionSearch()">🔍</button>
-                    <button type="button" id="admin-open-test" class="admin-test-button" onclick="switchTestMode(true)" hidden>테스트</button>
                     <button type="button" class="right-user" id="user-badge-area" onclick="toggleMyPageView()">마이페이지</button>
                 </div>
             </div>
@@ -168,9 +171,11 @@
                     <div class="mypage-heading">
                         <h2 class="section-title">마이페이지</h2>
                         <div class="mypage-tools">
+                            <button type="button" id="admin-open-test" class="study-action mypage-icon" aria-label="테스트 모드 열기" title="테스트 모드 열기" onclick="switchTestMode(true)" hidden>👾</button>
                             <button id="member-admin-button" type="button" class="study-action mypage-icon" aria-label="관리자 화면" title="관리자 화면" aria-haspopup="dialog" onclick="openMemberAdmin()" hidden>👑</button>
                             <button type="button" class="study-action mypage-icon mypage-gear" aria-label="학습 설정" title="학습 설정" aria-haspopup="dialog"
                                 onclick="document.getElementById('mypage-settings').showModal()">⚙️</button>
+                            <button type="button" class="study-action mypage-logout" onclick="handleLogout()">로그아웃</button>
                         </div>
                     </div>
                     <section class="mypage-card mypage-chapters mypage-overall" aria-labelledby="overall-stats-title">
@@ -182,11 +187,6 @@
                         <h3 id="chapter-stats-title">📈 세부 성취도 현황</h3>
                         <div id="chapter-stats-list"></div>
                     </section>
-
-                    <div style="display: flex; gap: 10px; margin-top: 15px;">
-                        <button class="btn" onclick="showEntryScreen()" style="height:40px; flex:1;">← 처음 화면으로 돌아가기</button>
-                        <button class="btn" onclick="handleLogout()" style="height:40px; width: 100px; background:#f44336; color:white; border:none;">로그아웃</button>
-                    </div>
                 </div>
 
                 <div id="main-study-container" style="display:none;">
@@ -652,8 +652,6 @@
         </div>
     </form>
 </dialog>
-<script src="app.js"></script>
-
 <div id="scrollTopBtn">🔝</div>
 </body>
 </html>
