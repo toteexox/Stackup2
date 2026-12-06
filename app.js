@@ -3759,6 +3759,171 @@ function enableTextResize(field, handle) {
 
 registerTextareaResizers(document);
 
+// Keep each editable field separate so a later edit wins without replacing unrelated drafts.
+function createWritingCloud(uid, chapters) {
+    const ref = userDocument(uid);
+    const journalKey = 'stackup.writing.pending.v1:' + uid;
+    const migrationKey = 'stackup.writing.imported.v1:' + uid;
+    const listeners = new Set();
+    let remote = {};
+    let ready = false;
+    let failed = false;
+    let closed = false;
+    let busy = false;
+    let timer;
+    let sequence = 0;
+    let lastEditTime = 0;
+    let pending = readLocal(journalKey, {});
+    let imported = readLocal(migrationKey, false);
+    const legacy = imported ? {} : legacyDrafts();
+
+    function readLocal(key, fallback) {
+        try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
+        catch { return fallback; }
+    }
+    function writeLocal(key, value) {
+        try { localStorage.setItem(key, JSON.stringify(value)); }
+        catch { /* Cloud sync can still proceed without a local journal. */ }
+    }
+    function legacyDrafts() {
+        const result = {};
+        for (const chapter of Object.keys(chapters)) {
+            const data = readLocal('stackup.writing.v1:' + uid + ':' + chapter, null);
+            if (!data) continue;
+            const fields = {};
+            const drafts = {english: data.monologue, ...data.monologueAnswers, ...data.answers};
+            for (const [id, draft] of Object.entries(drafts)) {
+                if (!draft) continue;
+                const input = Array.isArray(draft.sentences)
+                    ? [...draft.sentences, draft.input].filter(Boolean).join('\n') : draft.input;
+                const templates = draft.templates || (draft.refs?.length ? [draft.refs.filter(ref => typeof ref.english === 'string')] : []);
+                for (const [name, value] of Object.entries({input, memo: draft.memo, templates})) {
+                    if (value?.length) fields[id + ':' + name] = {value: JSON.stringify(value), time: 0, token: 'legacy'};
+                }
+            }
+            if (data.personalHints?.length) fields.hints = {value: JSON.stringify(data.personalHints), time: 0, token: 'legacy'};
+            if (Object.keys(fields).length) result[chapter] = fields;
+        }
+        return result;
+    }
+    function latest(a, b) {
+        if (!a) return b;
+        if (!b) return a;
+        return b.time > a.time || b.time === a.time && b.token > a.token ? b : a;
+    }
+    function notify() {
+        for (const {chapter, receive} of listeners) {
+            const cached = remote[chapter] || {};
+            const queue = pending[chapter] || {};
+            const view = {};
+            for (const key of new Set([...Object.keys(cached), ...Object.keys(queue)])) {
+                const item = latest(cached[key], queue[key]);
+                try { view[key] = JSON.parse(item.value); } catch { /* Skip unreadable values. */ }
+            }
+            receive(view, failed ? '동기화하지 못했어요. 연결되면 다시 시도해요.' : '');
+        }
+    }
+
+    function schedule(delay = 450) {
+        clearTimeout(timer);
+        if (!closed && !busy && (Object.keys(pending).length || !imported)) timer = setTimeout(flush, delay);
+    }
+
+    async function flush() {
+        if (busy || closed || auth.currentUser?.uid !== uid) return;
+        busy = true;
+        const queue = pending;
+        const importing = !imported;
+        const importFields = importing ? legacy : {};
+        try {
+            const accepted = await db.runTransaction(async tx => {
+                const stored = (await tx.get(ref)).data()?.stackUpWriting || {};
+                const patch = {};
+                for (const chapter of new Set([...Object.keys(importFields), ...Object.keys(queue)])) {
+                    const updates = {};
+                    const server = stored[chapter] || {};
+                    for (const [key, item] of Object.entries(importFields[chapter] || {})) {
+                        if (!Object.hasOwn(server, key)) updates[key] = item;
+                    }
+                    for (const [key, item] of Object.entries(queue[chapter] || {})) {
+                        const previous = updates[key] || server[key];
+                        if (latest(previous, item) === item) updates[key] = item;
+                    }
+                    if (Object.keys(updates).length) patch[chapter] = updates;
+                }
+                if (Object.keys(patch).length) tx.set(ref, {stackUpWriting: patch}, {merge: true});
+                return {stored, patch};
+            });
+            for (const [chapter, fields] of Object.entries({...accepted.stored, ...accepted.patch})) {
+                const current = {...accepted.stored[chapter], ...accepted.patch[chapter]};
+                remote[chapter] ||= {};
+                for (const [key, item] of Object.entries(current)) {
+                    remote[chapter][key] = latest(remote[chapter][key], item);
+                }
+            }
+            const remaining = {};
+            for (const [chapter, fields] of Object.entries(pending)) {
+                const unacknowledged = Object.fromEntries(Object.entries(fields).filter(([key, item]) => queue[chapter]?.[key] !== item));
+                if (Object.keys(unacknowledged).length) remaining[chapter] = unacknowledged;
+            }
+            pending = remaining;
+            writeLocal(journalKey, pending);
+            if (importing) {
+                imported = true;
+                writeLocal(migrationKey, true);
+            }
+            failed = false;
+            ready = true;
+        } catch {
+            failed = true;
+        } finally {
+            busy = false;
+            notify();
+            schedule(failed ? 8000 : 0);
+        }
+    }
+
+    const stop = ref.onSnapshot(snapshot => {
+        if (closed || snapshot.metadata.hasPendingWrites) return;
+        const next = snapshot.data()?.stackUpWriting || {};
+        for (const [chapter, fields] of Object.entries(next)) {
+            const current = remote[chapter] ||= {};
+            for (const [key, item] of Object.entries(fields)) current[key] = latest(current[key], item);
+        }
+        ready ||= !snapshot.metadata.fromCache;
+        if (ready) schedule(0);
+        notify();
+    }, () => { failed = true; notify(); schedule(8000); });
+    const online = () => schedule(0);
+    window.addEventListener('online', online);
+    schedule();
+
+    return {
+        watch(chapter, receive) {
+            const listener = {chapter, receive};
+            listeners.add(listener);
+            notify();
+            return () => listeners.delete(listener);
+        },
+        edit(chapter, changes) {
+            lastEditTime = Math.max(Date.now(), lastEditTime + 1);
+            const token = crypto.randomUUID?.() || String(++sequence) + Math.random();
+            const items = Object.fromEntries(Object.entries(changes).map(([key, value]) =>
+                [key, {value: JSON.stringify(value), time: lastEditTime, token}]));
+            pending = {...pending, [chapter]: {...pending[chapter], ...items}};
+            writeLocal(journalKey, pending);
+            schedule();
+        },
+        close() {
+            closed = true;
+            stop();
+            clearTimeout(timer);
+            window.removeEventListener('online', online);
+            listeners.clear();
+        }
+    };
+}
+
 // LHT writing workspace
 const initStackUpWriting = (() => {
     'use strict';
@@ -3766,10 +3931,14 @@ const initStackUpWriting = (() => {
         const root = host.attachShadow({mode:'open'});
         let account = '';
         let chapter = '01';
+        let cloud, stopWatching;
+        const unsaved = new Map();
         function visit(next) {
+            stopWatching?.();
             chapter = next;
             root.innerHTML = markup;
-            renderChapter(root, account, chapter, catalog, workbook, visit);
+            if (!unsaved.has(chapter)) unsaved.set(chapter, new Map());
+            stopWatching = renderChapter(root, account, chapter, catalog, workbook, visit, cloud, unsaved.get(chapter));
         }
         function hide() {
             root.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
@@ -3781,18 +3950,25 @@ const initStackUpWriting = (() => {
                 if (!nextAccount) return;
                 host.hidden = false;
                 if (nextAccount === account) return;
+                cloud?.close();
+                unsaved.clear();
                 account = nextAccount;
+                cloud = account.startsWith('test:') ? null : createWritingCloud(account, workbook);
                 visit('01');
             },
             hide,
             reset() {
                 hide();
                 account = '';
+                stopWatching?.();
+                cloud?.close();
+                cloud = null;
+                unsaved.clear();
                 root.replaceChildren();
             }
         };
 
-        function renderChapter(root, account, chapter, catalog, workbook, visit) {
+        function renderChapter(root, account, chapter, catalog, workbook, visit, cloud, unsaved) {
             const el = id => root.getElementById(id);
             const storageKey = 'stackup.writing.v1:' + account + ':' + chapter;
             const blank = () => ({ memo: '', input: '', templates: [] });
@@ -3837,13 +4013,16 @@ const initStackUpWriting = (() => {
             let visibleResults = 16;
             let deleteIndex = -1;
 
-            function save() {
+            function cacheDrafts() {
                 try {
                     localStorage.setItem(storageKey, JSON.stringify(state));
-                    el('save-status').textContent = '이 브라우저에 자동 저장됨';
-                } catch {
-                    el('save-status').textContent = '저장할 수 없어 현재 화면에만 남아요.';
-                }
+                } catch { /* Account synchronization handles storage errors separately. */ }
+            }
+
+            function save(name) {
+                cacheDrafts();
+                if (name === 'hints') cloud?.edit(chapter, {hints: state.personalHints});
+                else cloud?.edit(chapter, {[activeStage().id + ':' + name]: draft()[name]});
             }
 
             function draftFor(id) {
@@ -3920,8 +4099,7 @@ const initStackUpWriting = (() => {
                 renderStageButtons();
                 el('question-number').textContent = current.name;
                 el('question-text').textContent = current.text;
-                el('memo').value = draft().memo;
-                composer.value = draft().input;
+                refreshDraftInputs();
                 answerVisible(true);
             }
 
@@ -3929,22 +4107,54 @@ const initStackUpWriting = (() => {
                 state.step = stage.step;
                 if (stage.step === 1) state.monologueQuestion = stage.id;
                 else state.question = stage.id;
-                save();
+                cacheDrafts();
                 render();
             }
 
-            function storeAnswer() {
-                draft().input = composer.value;
-                save();
-                renderStageButtons();
+            const saveAnswer = el('writing-save');
+            function refreshDraftInputs() {
+                const buffered = unsaved.get(activeStage().id) || {};
+                const record = draft();
+                const memo = buffered.memo ?? record.memo;
+                const input = buffered.input ?? record.input;
+                if (el('memo').value !== memo) el('memo').value = memo;
+                if (composer.value !== input) composer.value = input;
+                saveAnswer.disabled = !Object.keys(buffered).length;
             }
 
+            function bufferEdit(name, value) {
+                const id = activeStage().id;
+                const buffered = unsaved.get(id) || {};
+                if (draft()[name] === value) delete buffered[name];
+                else buffered[name] = value;
+                if (Object.keys(buffered).length) unsaved.set(id, buffered);
+                else unsaved.delete(id);
+                saveAnswer.disabled = !unsaved.has(id);
+            }
+
+            saveAnswer.onclick = () => {
+                const id = activeStage().id;
+                const buffered = unsaved.get(id);
+                if (!buffered) return;
+                Object.assign(draft(), buffered);
+                unsaved.delete(id);
+                cacheDrafts();
+                cloud?.edit(chapter, Object.fromEntries(Object.entries(buffered).map(([key, value]) => [id + ':' + key, value])));
+                saveAnswer.disabled = true;
+                renderStageButtons();
+            };
+
             el('answer-toggle').onclick = () => answerVisible(composer.hidden);
-            el('memo').oninput = () => { draft().memo = el('memo').value; save(); };
-            composer.oninput = storeAnswer;
+            el('memo').oninput = () => bufferEdit('memo', el('memo').value);
+            composer.oninput = () => bufferEdit('input', composer.value);
 
             function workbookLines() {
                 return (monologueQuestions.find(question => question.id === state.monologueQuestion) || monologueQuestions[0]).templates;
+            }
+
+            function workbookTemplateLine(stem) {
+                const line = stem.includes('___') ? stem.trim() : stem.trim() + ' ___';
+                return /[.!?]$/.test(line) ? line : line + '.';
             }
 
             function activeTemplate() {
@@ -4005,7 +4215,7 @@ const initStackUpWriting = (() => {
                         if (selectedTemplate === index) selectedTemplate = -1;
                         else if (selectedTemplate > index) selectedTemplate -= 1;
                         deleteIndex = -1;
-                        save();
+                        save('templates');
                         selectTemplate(selectedTemplate, true);
                     }, remove), '템플릿 ' + (index + 1) + ' 삭제');
                     remove.className = 'remove-template';
@@ -4027,7 +4237,7 @@ const initStackUpWriting = (() => {
                 const list = el('template-list');
                 list.hidden = selectedTemplate !== -1;
                 list.replaceChildren(...workbookLines().map(([stem, hint]) => {
-                    const line = element('li', (stem.includes('___') ? stem : stem + ' ___'));
+                    const line = element('li', workbookTemplateLine(stem));
                     line.append(element('small', hint));
                     return line;
                 }));
@@ -4045,7 +4255,7 @@ const initStackUpWriting = (() => {
             function addTemplate() {
                 draft().templates.push([]);
                 selectedTemplate = draft().templates.length - 1;
-                save();
+                save('templates');
                 renderTemplates();
             }
 
@@ -4072,7 +4282,7 @@ const initStackUpWriting = (() => {
             }
 
             function refreshPins(ref) {
-                save();
+                save('templates');
                 renderPins();
                 if (searchDialog.open) {
                     renderSearch();
@@ -4159,7 +4369,7 @@ const initStackUpWriting = (() => {
                     function move(nextIndex) {
                         if (nextIndex < 0 || nextIndex >= refs.length || nextIndex === index) return;
                         refs.splice(nextIndex, 0, refs.splice(index, 1)[0]);
-                        save();
+                        save('templates');
                         renderPins();
                         list.children[nextIndex].querySelector('.drag-handle').focus({preventScroll:true});
                     }
@@ -4231,12 +4441,12 @@ const initStackUpWriting = (() => {
                 el('template-tabs').querySelector('[aria-pressed="true"]').focus();
             };
             el('insert-template').onclick = () => {
-                const template = selectedTemplate === -1 ? workbookLines().map(([stem]) => (stem.includes('___') ? stem : stem + ' ___.'))
+                const template = selectedTemplate === -1 ? workbookLines().map(([stem]) => workbookTemplateLine(stem))
                     : activeTemplate().map(ref => ref.english);
                 const prior = composer.value.trimEnd();
                 const lines = new Set(prior.split('\n').map(line => line.trim()));
                 composer.value = [prior, template.filter(line => !lines.has(line)).join('\n')].filter(Boolean).join('\n\n');
-                storeAnswer();
+                bufferEdit('input', composer.value);
                 templateDialog.close();
                 answerVisible(true);
                 composer.focus();
@@ -4261,10 +4471,13 @@ const initStackUpWriting = (() => {
                 return row;
             }
 
-            hintList.replaceChildren(
-                ...[...state.personalHints].reverse().map(ref => hintCard(ref, true)),
-                ...workbookReferences.map(ref => hintCard(ref))
-            );
+            function renderHintList() {
+                hintList.replaceChildren(
+                    ...[...state.personalHints].reverse().map(ref => hintCard(ref, true)),
+                    ...workbookReferences.map(ref => hintCard(ref))
+                );
+            }
+            renderHintList();
 
             el('hint-open').onclick = () => hintDialog.showModal();
             hintAdd.onclick = () => {
@@ -4292,7 +4505,7 @@ const initStackUpWriting = (() => {
                 }
                 state.personalHints.push(ref);
                 hintList.prepend(hintCard(ref, true));
-                save();
+                save('hints');
                 hintEntryDialog.close();
                 hintDialog.scrollTop = 0;
             };
@@ -4306,6 +4519,35 @@ const initStackUpWriting = (() => {
                 el('chapter-index').append(tab);
             }
             render();
+            return cloud?.watch(chapter, (fields, error) => {
+                const current = activeStage();
+                let templatesChanged = false;
+                for (const stage of stages) {
+                    const group = stage.step === 2 ? state.answers : state.monologueAnswers;
+                    for (const name of ['input', 'memo', 'templates']) {
+                        const key = stage.id + ':' + name;
+                        if (!Object.hasOwn(fields, key)) continue;
+                        const record = stage.id === 'english' ? state.monologue : (group[stage.id] ||= blank());
+                        if (JSON.stringify(record[name]) === JSON.stringify(fields[key])) continue;
+                        record[name] = fields[key];
+                        if (stage !== current) continue;
+                        if (name === 'templates') templatesChanged = true;
+                    }
+                }
+                if (fields.hints && JSON.stringify(state.personalHints) !== JSON.stringify(fields.hints)) {
+                    state.personalHints = fields.hints;
+                    renderHintList();
+                }
+                if (templatesChanged && templateDialog.open) {
+                    if (selectedTemplate >= draft().templates.length) selectedTemplate = -1;
+                    renderTemplates();
+                    if (searchDialog.open) renderSearch();
+                }
+                el('save-status').textContent = error;
+                refreshDraftInputs();
+                renderStageButtons();
+                cacheDrafts();
+            });
         }
     };
 })();
@@ -4317,7 +4559,7 @@ let writingLoad;
 function loadWritingScript(file) {
     return new Promise((resolve, reject) => {
         const script = document.createElement('script');
-        script.src = file + '?v=20261207-lht-corners';
+        script.src = file + '?v=20261207-lht-account-save';
         script.onload = resolve;
         script.onerror = () => {
             script.remove();

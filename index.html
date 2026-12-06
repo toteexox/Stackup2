@@ -29,7 +29,7 @@
         #app-startup-error[hidden] { display: none; }
         .app-starting > :is(.main-content, .sidebar, #login-screen, #scrollTopBtn) { visibility: hidden; }
     </style>
-    <link rel="stylesheet" href="style.css?v=20261207-lht-corners">
+    <link rel="stylesheet" href="style.css?v=20261207-lht-account-save">
     <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -38,7 +38,7 @@
     <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
     <script defer src="data.js"></script>
-    <script defer src="app.js?v=20261207-lht-corners"></script>
+    <script defer src="app.js?v=20261207-lht-account-save"></script>
 </head>
 
 <body class="lang-ko hide-details app-starting">
@@ -990,6 +990,7 @@ button[aria-pressed="true"]:not(.pin):hover,.primary:hover:not(:disabled) { back
 :host([hidden]) { display:none !important; }
 .frame-main { width:100%; padding:0 0 30px; }
 #save-status:empty { display:none; }
+.writing-save-row { display:flex; justify-content:flex-end; margin:8px 0 0; padding-inline-end:7px; }
 #hint-add { height:32px; min-height:32px; padding:6px 12px; border-radius:10px; border:0; background:#fff; color:#1d4ed8; box-shadow:0 2px 8px #182e521f; font-size:13px; font-weight:700; }
 #hint-add:active { transform:scale(.95); }
 #workbook-refs li { text-align:center; justify-items:center; }
@@ -1057,6 +1058,7 @@ button[aria-pressed="true"]:not(.pin):hover,.primary:hover:not(:disabled) { back
     </div>
     <textarea id="english" rows="5" lang="en" aria-labelledby="answer-toggle" placeholder="떠오르는 영어로 한 문장부터 써 보세요."></textarea>
    </section>
+   <div class="writing-save-row"><button type="button" class="primary" id="writing-save" disabled>저장</button></div>
   </article>
   <nav class="index" id="chapter-index" aria-label="챕터 인덱스"></nav>
  </div>
