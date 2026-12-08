@@ -6565,6 +6565,8 @@ async function finishQuizRound() {
     savingQuizRound = completed;
     endAutoQuiz();
     try {
+        const results = await Promise.all([...pendingQuizRatings.values()].map(entry => entry.finished));
+        if (results.includes(false) || completed !== quizRoundCards) return;
         const recorded = await recordCompletedQuizRounds(quizPool, completed);
         if (quizRoundCards === completed) {
             savingQuizRound = null;
@@ -6616,7 +6618,12 @@ function requestRatingBeforeNext(card) {
             || quizPool[currentQuizIndex] !== card) return;
         const button = [...document.querySelectorAll('#status-choice-grp button')].find(item => item.textContent === rating);
         if (!button || button.disabled) return;
-        const saved = await submitStatusClick(rating, button);
+        const saving = submitStatusClick(rating, button);
+        if (!session && pendingQuizRatings.has(cardEvaluationKey(card))) {
+            navigateQuiz(1);
+            return;
+        }
+        const saved = await saving;
         if (!saved || dailyReview !== session || quizPlayArea.style.display !== 'block') return;
         if (session?.kind === 'jubReview') {
             await completeJubReview();
@@ -6656,17 +6663,7 @@ function navigateQuiz(dir, isAuto = false) {
     }
     const mark = partRoundKey(qItem) + '_' + cardKey(qItem);
     const saving = pendingQuizRatings.get(cardEvaluationKey(qItem));
-    if (dir > 0 && saving) {
-        if (!saving.advance) {
-            saving.advance = true;
-            const round = quizRoundCards;
-            saving.finished.then(ok => {
-                if (ok && round === quizRoundCards && quizPool[currentQuizIndex] === qItem && quizPlayArea.style.display === 'block') navigateQuiz(dir, isAuto);
-            });
-        }
-        return;
-    }
-    if (dir > 0 && !isAutoQuizMode && !quizRoundCards.has(mark) && !cardStatus(qItem)) {
+    if (dir > 0 && !saving && !isAutoQuizMode && !quizRoundCards.has(mark) && !cardStatus(qItem)) {
         requestRatingBeforeNext(qItem);
         return;
     }
@@ -6806,6 +6803,7 @@ function navigateQuiz(dir, isAuto = false) {
 
     function releaseCapture(capture) {
         if (capture.context) {
+            clearInterval(capture.levelTimer);
             capture.reference?.stop();
             capture.micSource?.disconnect();
             capture.mix?.stream.getTracks().forEach(track => track.stop());
@@ -6874,6 +6872,39 @@ function navigateQuiz(dir, isAuto = false) {
         }
     }
 
+    // Compare speech and reference at the recorder input. Never amplify the microphone.
+    function monitorMissionVoice(capture) {
+        const meter = capture.context.createAnalyser();
+        meter.fftSize = 2048;
+        capture.micSource.connect(meter);
+        const frame = new Float32Array(meter.fftSize);
+        const levels = capture.voiceLevels = [];
+        capture.levelTimer = setInterval(() => {
+            if (capture.reference || capture.stopping) return;
+            meter.getFloatTimeDomainData(frame);
+            const level = Math.sqrt(measureRecordingChannel(frame).energy / frame.length);
+            if (level < 0.005) return;
+            levels.push(level);
+            if (levels.length > 80) levels.shift();
+        }, 80);
+    }
+
+    function missionReferenceGain(levels, buffer, from, duration) {
+        if (!levels) return 1;
+        const recent = levels.slice().sort((a, b) => a - b);
+        const target = recent[Math.floor(recent.length * .75)] || .06;
+        const data = buffer.getChannelData(0);
+        const start = Math.floor(from * buffer.sampleRate);
+        const end = Math.min(data.length, Math.ceil((from + duration) * buffer.sampleRate));
+        let energy = 0, count = 0;
+        for (let i = start; i < end; i += 8) {
+            if (Math.abs(data[i]) < .005) continue;
+            energy += data[i] * data[i];
+            count++;
+        }
+        return count ? Math.min(1, target / Math.sqrt(energy / count)) : 1;
+    }
+
     async function playMissionReference(capture, start, end, leadIn) {
         const request = ++playbackRequest;
         const context = capture.context;
@@ -6893,17 +6924,22 @@ function navigateQuiz(dir, isAuto = false) {
             source.buffer = buffer;
             source.playbackRate.value = studyPlaybackSpeed;
             source.connect(context.destination);
-            source.connect(capture.mix);
+            const from = Math.max(0, start - leadIn);
+            const duration = Math.max(0, Math.min(end - studyEndTrim(start, end), buffer.duration) - from);
+            const gain = context.createGain();
+            gain.gain.value = missionReferenceGain(capture.voiceLevels, buffer, from, duration);
+            source.connect(gain);
+            gain.connect(capture.mix);
             capture.reference = source;
             source.onended = () => {
                 source.disconnect();
+                gain.disconnect();
                 if (capture.reference !== source) return;
                 capture.reference = null;
                 mainStudyContainer.querySelectorAll('.playing, .active-play, .chunk.active')
                     .forEach(el => el.classList.remove('playing', 'active-play', 'active'));
             };
-            const from = Math.max(0, start - leadIn);
-            source.start(0, from, Math.max(0, Math.min(end - studyEndTrim(start, end), buffer.duration) - from));
+            source.start(0, from, duration);
         } catch (error) {
             if (request !== playbackRequest || activeCapture !== capture || capture.stopping) return;
             stopAll({keepRecording: true});
@@ -6920,6 +6956,19 @@ function navigateQuiz(dir, isAuto = false) {
             }
         }
         return new MediaRecorder(stream);
+    }
+
+    async function waitForMobileInput(capture, track) {
+        const context = capture.context;
+        if (context.state !== 'running') await context.resume();
+        const start = context.currentTime;
+        const deadline = performance.now() + 2500;
+        while (activeCapture === capture && performance.now() < deadline) {
+            if (track.readyState === 'ended') break;
+            if (!track.muted && context.currentTime - start >= .15) return;
+            await new Promise(resolve => setTimeout(resolve, 25));
+        }
+        throw new Error('마이크 입력이 준비되지 않았어요. 녹음을 다시 눌러 주세요.');
     }
 
     async function beginCapture({ accept, preferM4a = false, regularQuiz = false, includeSpeakerAudio = false }) {
@@ -6943,7 +6992,7 @@ function navigateQuiz(dir, isAuto = false) {
             }
             const desktop = isDesktopRecordingDevice();
             const Context = window.AudioContext || window.webkitAudioContext;
-            if (includeSpeakerAudio && Context) {
+            if ((includeSpeakerAudio || !desktop) && Context) {
                 capture.context = new Context();
                 capture.contextReady = capture.context.resume().then(() => true, () => false);
             }
@@ -6968,13 +7017,16 @@ function navigateQuiz(dir, isAuto = false) {
                 echoCancellation: settings.echoCancellation ?? '브라우저 미보고'
             });
             let inputStream = capture.stream;
-            if (includeSpeakerAudio) {
+            if (includeSpeakerAudio || capture.context) {
                 if (!capture.context || !await capture.contextReady) throw new Error('녹음용 오디오를 열지 못했어요. 다시 시도해 주세요.');
                 if (activeCapture !== capture) { releaseCapture(capture); return; }
                 capture.mix = capture.context.createMediaStreamDestination();
                 capture.micSource = capture.context.createMediaStreamSource(capture.stream);
                 capture.micSource.connect(capture.mix);
+                if (!desktop && includeSpeakerAudio) monitorMissionVoice(capture);
                 inputStream = capture.mix.stream;
+                if (!desktop) await waitForMobileInput(capture, track);
+                if (activeCapture !== capture) { releaseCapture(capture); return; }
             }
             const recorder = createAudioRecorder(inputStream, preferM4a);
             capture.recorder = recorder;
@@ -6995,7 +7047,7 @@ function navigateQuiz(dir, isAuto = false) {
                 syncMicButtons();
                 const raw = new Blob(chunks, { type: recorder.mimeType || chunks[0]?.type || '' });
                 const recording = raw.size && desktop && !includeSpeakerAudio ? await centerOneSidedRecording(raw, settings) : raw;
-                const dataUrl = recording.size && regularQuiz ? await readQuizRecordingDataUrl(recording) : null;
+                const dataUrl = recording.size && desktop && regularQuiz ? await readQuizRecordingDataUrl(recording) : null;
                 if (activeCapture !== capture) return;
                 activeCapture = null;
                 if (capture.uid !== currentUserUid) return;
@@ -7081,6 +7133,7 @@ function navigateQuiz(dir, isAuto = false) {
         const review = dailyReview;
         if (!review && pendingQuizRatings.has(key)) return;
 
+        const round = quizRoundCards;
         const pending = {status};
         if (review) group.dataset.saving = 'true';
         else {
@@ -7099,6 +7152,7 @@ function navigateQuiz(dir, isAuto = false) {
             return true;
         } catch (error) {
             pending.resolve?.(false);
+            if (!review) round.delete(partRoundKey(card) + '_' + cardKey(card));
             if (pendingQuizRatings.get(key) === pending) syncQuizRatingSelection(key, cardStatus(card));
             alert('성취도를 저장하지 못했어요. ' + error.message);
         } finally {
