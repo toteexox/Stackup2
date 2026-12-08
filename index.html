@@ -29,7 +29,7 @@
         #app-startup-error[hidden] { display: none; }
         .app-starting > :is(.main-content, .sidebar, #login-screen, #scrollTopBtn) { visibility: hidden; }
     </style>
-    <link rel="stylesheet" href="style.css?v=20261207-lht-account-save">
+    <link rel="stylesheet" href="style.css?v=20261208-gray-writing-floating">
     <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -38,7 +38,8 @@
     <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
     <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
     <script defer src="data.js"></script>
-    <script defer src="app.js?v=20261207-lht-account-save"></script>
+    <meta name="stackup-password-reset-url" content="https://stackup-reset.toteexox.workers.dev/reset">
+    <script defer src="app.js?v=20261208-native-mix-2"></script>
 </head>
 
 <body class="lang-ko hide-details app-starting">
@@ -115,6 +116,7 @@
         <section class="gray-header practice-bar-section" id="practice-bar-section">
             <div class="full-width-container">
                 <div class="practice-bar-stacked">
+                    <button type="button" class="study-action" id="tracker-study-back" onclick="returnToTracker()" aria-label="회독 기록으로 돌아가기">← 뒤로가기</button>
                     <div class="practice-row1">
                         <button type="button" class="btn" id="study-menu-toggle" onclick="toggleSidebar()" aria-label="챕터 선택" aria-expanded="false" aria-controls="sidebar">☰</button>
                         <div style="display: flex; gap: 8px; align-items: center;">
@@ -153,6 +155,10 @@
             </div>
         </section>
 
+        <div id="study-sentence-nav" role="group" aria-label="학습 재생 문장 이동" hidden>
+            <button type="button" class="study-action" id="study-sentence-previous" onclick="moveStudySentence(-1)">← 이전 문장</button>
+            <button type="button" class="study-action" id="study-sentence-next" onclick="moveStudySentence(1)">다음 문장 →</button>
+        </div>
         <div id="app-notice" class="app-notice" role="status" aria-atomic="true"></div>
         <audio id="player"></audio> 
         <audio id="record-player" style="display:none;"></audio> 
@@ -203,6 +209,11 @@
                         <h3 id="overall-stats-title">📊 나의 학습</h3>
                         <dl id="my-learning-summary" class="my-learning-summary"></dl>
                         <div id="overall-stats"></div>
+                        <section class="chapter-stat-item writing-progress" aria-labelledby="writing-progress-title">
+                            <h4 id="writing-progress-title">작문 현황<span id="writing-progress-summary"></span></h4>
+                            <p id="writing-progress-status" role="status"></p>
+                            <ul id="writing-progress-list" aria-label="챕터별 작문 진행률"></ul>
+                        </section>
                     </section>
                     <section class="mypage-card mypage-chapters" aria-labelledby="chapter-stats-title">
                         <h3 id="chapter-stats-title">📈 세부 성취도 현황</h3>
@@ -226,7 +237,7 @@
                         <div class="jub-grape-actions">
                             <ol id="jub-grape-slots" aria-label="포도판" tabindex="-1"></ol>
                         </div>
-                        <p>하루에 서로 다른 문장을 3개 이상 담으면 포도알 1개를 받아요. 3개를 모을 때마다 퀴즈를 풀수 있어요<br>5개를 모을 때마다 🍇를 눌러 1송이를 수확해요. 서브미션(FSRS 복습)을 진행할 수 있어요</p>
+                        <p>하루에 서로 다른 문장을 3개 이상 담으면 포도알 1개를 받아요. 3개를 모을 때마다 퀴즈를 풀수 있어요<br>포도알 5개를 모으면 🍇를 눌러 2송이를 수확해요. 1송이로 서브미션(FSRS 복습)을 할 수 있어요.</p>
                     </section>
                     <div id="jub-chapter-buttons" aria-label="줍줍 챕터 선택"></div>
                     <div class="jub-list-heading">
@@ -685,7 +696,7 @@
     <div class="admin-page-inner">
         <div class="admin-heading">
             <h2 id="member-admin-heading">👑 관리자 회원 관리</h2>
-            <button type="button" class="study-action" onclick="document.getElementById('member-admin').close()">← 돌아가기</button>
+            <button type="button" id="admin-close" class="study-action" onclick="document.getElementById('member-admin').close()">← 돌아가기</button>
         </div>
         <details id="admin-create-panel" class="admin-task">
             <summary>➕ 신규회원</summary>
@@ -698,14 +709,14 @@
         <p id="admin-message" role="status"></p>
         <div id="admin-credential" hidden>
             <label for="admin-temporary-password">임시 비밀번호</label>
-            <input id="admin-temporary-password" readonly>
+            <input id="admin-temporary-password" autocomplete="off" readonly>
         </div>
         <section class="admin-task" aria-label="기존 회원">
             <div class="admin-heading">
                 <h3>👥 회원 목록 및 관리</h3>
                 <button class="study-action admin-reset-all" id="admin-reset-all" type="button" onclick="openAdminReset('all')">🔄 전체 초기화</button>
             </div>
-            <p id="admin-test-note" hidden>이 브라우저의 테스트 기록이에요. 회원 추가·초기화·삭제도 테스트 목록에만 적용돼요.</p>
+            <p id="admin-test-note" hidden>이 브라우저의 테스트 기록이에요. 회원 추가·기록 초기화·사용 중지는 테스트 목록에만 적용돼요.</p>
             <div id="admin-members"></div>
             <details class="admin-list-extra">
                 <summary>회원 검색 및 추가 도구</summary>
@@ -726,6 +737,7 @@
 <dialog id="admin-reset-dialog" class="quiz-tool-dialog mypage-dialog" aria-labelledby="admin-reset-title">
     <form onsubmit="resetSelectedAdminMembers(event)">
         <h2 id="admin-reset-title">선택 회원 초기화</h2>
+        <button type="button" class="study-action admin-password-reset" id="admin-reset-password" hidden>비밀번호 초기화</button>
         <div id="admin-reset-options"></div>
         <p role="alert"></p>
         <div class="study-actions">
@@ -863,9 +875,10 @@ dialog::backdrop{background:#15314490}
 .question-number { flex:none; min-width:35px; padding:5px 7px; border-radius:7px; background:#dceaf3; font-size:.8rem; font-weight:800; text-align:center; }
 .question-bubble { margin-left:0; flex:1; }
 .question-bubble::before { top:10px; bottom:auto; }
-#answer-toggle { padding-inline:0 5px; border:0; background:none; font-size:1rem; text-align:left; }
-#answer-toggle::after { content:" ▴"; font-size:1.05rem; line-height:1; vertical-align:middle; }
-#answer-toggle[aria-expanded="false"]::after { content:" ▾"; }
+.answer-heading { display:flex; align-items:center; gap:2px; min-width:0; }
+#answer-label { font-size:1rem; font-weight:800; }
+.answer-heading .icon-menu button { width:32.5px; }
+#answer-toggle[aria-expanded="true"] > span { filter:grayscale(1); opacity:.62; }
 #template-dialog { width:min(660px,calc(100% - 28px)); }
 #hint-dialog { width:min(720px,calc(100% - 28px)); }
 #search-dialog { width:min(620px,calc(100% - 28px)); }
@@ -1044,7 +1057,13 @@ button[aria-pressed="true"]:not(.pin):hover,.primary:hover:not(:disabled) { back
    </section>
    <section id="english-answer" class="answer-bubble">
     <div class="draft-tools">
-     <button type="button" id="answer-toggle" aria-expanded="true" aria-controls="english">💬 My Answer</button>
+     <div class="answer-heading">
+      <span id="answer-label">💬 My Answer</span>
+      <div class="icon-menu">
+       <button type="button" id="answer-toggle" aria-label="가리고 말해보기" aria-expanded="true" aria-controls="english"><span aria-hidden="true">🫣</span></button>
+       <span class="menu-tip" id="answer-toggle-tip" aria-hidden="true">가리고 말해보기</span>
+      </div>
+     </div>
      <div class="answer-menus">
       <div class="icon-menu">
        <button type="button" id="template-open" aria-label="Template" aria-haspopup="dialog" aria-controls="template-dialog"><span aria-hidden="true">🧩</span></button>
@@ -1056,7 +1075,7 @@ button[aria-pressed="true"]:not(.pin):hover,.primary:hover:not(:disabled) { back
       </div>
      </div>
     </div>
-    <textarea id="english" rows="5" lang="en" aria-labelledby="answer-toggle" placeholder="떠오르는 영어로 한 문장부터 써 보세요."></textarea>
+    <textarea id="english" rows="5" lang="en" aria-labelledby="answer-label" placeholder="떠오르는 영어로 한 문장부터 써 보세요."></textarea>
    </section>
    <div class="writing-save-row"><button type="button" class="primary" id="writing-save" disabled>저장</button></div>
   </article>

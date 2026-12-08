@@ -76,7 +76,7 @@ async function clearTestProgress() {
     if (!confirm('이 브라우저에 저장된 테스트 미션·복습·회독·줍줍 기록을 초기화할까요?')) return;
     localStorage.removeItem(testStorageKey('progress'));
     localStorage.removeItem(testStorageKey('admin-members'));
-    for (const url of sessionRecordCache.values()) URL.revokeObjectURL(url);
+    sessionRecordCache.forEach(releaseQuizRecordingSource);
     sessionRecordCache.clear();
     clearMissionState();
     await readLocalMissionRecordings(currentUserUid, true);
@@ -264,6 +264,8 @@ let renderedCalendarDay = '';
 let studySession = null;
 let pendingRecordingMission = null;
 let pendingTrackerReturn = false;
+let trackerStudyOrigin = null;
+let homeEntryId = 0;
 let dailyReview = null;
 const ROUND_RECORDED_MESSAGE = '1회독 추가';
 let appNoticeTimer;
@@ -307,6 +309,7 @@ function clearMissionState() {
     studySession = null;
     pendingRecordingMission = null;
     pendingTrackerReturn = false;
+    trackerStudyOrigin = null;
     dailyReview = null;
 }
 
@@ -654,6 +657,7 @@ function renderStackUpHome() {
             const key = chapter + '_' + part;
             const rounds = missionState.rounds?.[key] ?? Number(legacyRounds.has(key));
             const button = missionButton('', 'tracker-part' + (rounds ? ' studied' : ''), () => openTrackerStudy(chapter, part));
+            button.id = 'tracker-part-' + key;
             button.disabled = !studyCatalog[chapter]?.[part];
             const cards = makeChapterCards(chapter, [part]);
             const total = new Set(cards.map(cardKey)).size;
@@ -788,18 +792,33 @@ function openTrackerStudy(chapter, part, recordingMission = null) {
         alert('이 파트의 학습 데이터를 찾지 못했어요.');
         return;
     }
+    const origin = recordingMission ? null : {
+        partId: 'tracker-part-' + chapter + '_' + part,
+        scrollTop: document.getElementById('main-scroll-area').scrollTop
+    };
     switchMainMode('study', true);
+    setTrackerStudyOrigin(origin);
     if (recordingMission) {
         closeStudySidebar();
         document.body.classList.add('mission-study');
         setRecordingMissionDisplay();
+        prepareQuizMic();
     }
     pendingRecordingMission = recordingMission;
     pendingTrackerReturn = !recordingMission;
-    if (!recordingMission) document.body.classList.add('tracker-study');
     const group = document.getElementById('group-' + chapter);
     if (group) toggleAccordion(chapter, true);
     loadContent(chapter, part, group?.querySelector('[data-part="' + part + '"]'));
+}
+
+function setTrackerStudyOrigin(origin) {
+    trackerStudyOrigin = origin;
+    document.body.classList.toggle('tracker-study', Boolean(origin));
+}
+
+function returnToTracker() {
+    if (!trackerStudyOrigin || currentAppMode !== 'study') return;
+    showEntryScreen(null, trackerStudyOrigin);
 }
 
 function attachStudyTools(chapter, part) {
@@ -840,7 +859,7 @@ function attachStudyTools(chapter, part) {
         try {
             if (!mission) {
                 await updateMissionState(state => ({ stackUpHome: { rounds: { [key]: nextPartRound(state, key) } } }));
-                if (complete.isConnected) {
+                if (complete.isConnected && currentAppMode === 'study' && studySession === session) {
                     if (returnToHome) showEntryScreen();
                     else complete.textContent = '✓ 학습 완료';
                     showAppNotice(ROUND_RECORDED_MESSAGE, { square: true });
@@ -1026,6 +1045,7 @@ function beginProgressRecording(session, uid) {
     }
     beginCapture({
         preferM4a: true,
+        includeSpeakerAudio: true,
         accept: blob => {
             if (uid !== currentUserUid || !canRunMission(mission.date, mission.makeup)) return;
 
@@ -1764,6 +1784,8 @@ let adminAllowed = false;
 let adminLoading = false;
 let members = [];
 let adminServerMembers = [];
+let adminMemberStatuses = new Map();
+let adminMemberAccessRunning = false;
 const selectedAdminMembers = new Set();
 let adminResetRunning = false;
 let adminResetTargets = [];
@@ -1803,6 +1825,7 @@ function hideMemberAdmin() {
     if (adminResetDialog.open) adminResetDialog.close();
     members = [];
     adminServerMembers = [];
+    adminMemberStatuses.clear();
     adminResetTargets = [];
     selectedAdminMembers.clear();
     memberList.replaceChildren();
@@ -1826,16 +1849,32 @@ function openMemberAdmin() {
 }
 
 async function loadAdminMembers() {
-    if (!adminAllowed || adminLoading) return;
+    if (!adminAllowed || adminLoading || adminMemberAccessRunning) return;
     adminLoading = true;
     const uid = currentUserUid;
     try {
         const result = await db.collection('studyUsers').get({ source: 'server' });
         if (uid !== currentUserUid || !adminAllowed) return;
         adminServerMembers = result.docs;
+        adminMemberStatuses.clear();
         refreshAdminMemberList();
+        if (testMode || !memberPasswordResetUrl()) return;
+        const ids = result.docs.map(doc => doc.id)
+            .filter(id => id !== uid && /^[A-Za-z0-9_-]{1,128}$/.test(id));
+        const nextStatuses = new Map();
+        for (let offset = 0; offset < ids.length; offset += 100) {
+            if (uid !== currentUserUid || !adminAllowed || testMode || !adminDialog.open) return;
+            const {members: statuses} = await callMemberWorker('/members/status', {uids: ids.slice(offset, offset + 100)});
+            for (const [id, status] of Object.entries(statuses)) nextStatuses.set(id, status.disabled);
+        }
+        if (uid === currentUserUid && adminAllowed && !testMode && adminDialog.open) {
+            adminMemberStatuses = nextStatuses;
+            renderAdminMembers();
+        }
     } catch (error) {
-        if (uid === currentUserUid) adminMessage.textContent = error.message;
+        if (uid === currentUserUid && adminDialog.open) {
+            adminMessage.textContent = '회원 정보나 로그인 상태를 확인하지 못했어요. 회원 목록을 새로고침해 주세요.';
+        }
     } finally {
         adminLoading = false;
     }
@@ -1893,9 +1932,12 @@ function renderAdminMembers() {
         const detail = element('div', 'admin-member-detail');
         const metrics = element('div', 'admin-member-metrics');
         const percent = (done, total) => total ? Math.min(100, Math.round(done / total * 100)) : 0;
+        const rewards = data.jubRewards || {};
         metrics.append(element('span', 'admin-penalties', `⚠️ 패널티 ${penalties}회`),
             element('span', 'admin-learning', `📚 학습률 ${ratings}/${totalCards}장 (${percent(ratings, totalCards)}%)`),
             element('span', 'admin-missions', `🎯 미션 완료 ${completed}/${totalMissions}일 (${percent(completed, totalMissions)}%)`),
+            element('span', '', `줍줍 완료 ${earnedJubGrapes(rewards)}일`),
+            element('span', 'admin-grapes', `누적 🍇 ${totalJubBunches(rewards)}송이`),
             element('span', '', `🧺 줍줍 ${jubs}장`), element('span', '', `✏️ 변형문장 ${variants}장`), element('span', '', `📝 메모 ${memos}개`));
         const memberName = element('strong', '', name);
         const memberLabel = element('label', 'admin-member-name');
@@ -1920,11 +1962,21 @@ function renderAdminMembers() {
         detail.append(identity, metrics);
         row.append(detail);
         const actions = element('div', 'admin-member-actions');
-        const remove = missionButton('삭제', 'study-action admin-delete-member',
-            event => deleteAdminMemberProfile(document.id, name, event.currentTarget));
-        remove.disabled = document.id === currentUserUid;
         actions.append(missionButton('선택초기화', 'study-action admin-reset-member',
-            () => openAdminReset('member', document.id)), remove);
+            () => openAdminReset('member', document.id)));
+        if (document.id !== currentUserUid && (testMode || memberPasswordResetUrl())) {
+            const disabled = testMode ? data.loginDisabled === true : adminMemberStatuses.get(document.id);
+            const status = element('span', 'admin-member-access-status',
+                disabled === undefined ? '로그인 상태 미확인' : disabled ? '사용 중지됨' : '사용 중');
+            status.classList.toggle('suspended', disabled === true);
+            identity.append(status);
+            const action = missionButton(disabled ? '다시 활성화' : '사용 중지',
+                'study-action admin-member-access',
+                event => updateAdminMemberAccess(document.id, name, !disabled, event.currentTarget));
+            action.id = 'admin-access-' + document.id;
+            action.disabled = disabled === undefined || adminMemberAccessRunning;
+            actions.append(action);
+        }
         row.append(actions);
         if (Array.isArray(review?.keys)) {
             const done = review.keys.filter(key => review.done?.[key]).length;
@@ -1936,27 +1988,133 @@ function renderAdminMembers() {
     syncAdminResetSelection();
 }
 
-async function deleteAdminMemberProfile(uid, name, button) {
-    if (!adminAllowed || !uid || uid === currentUserUid || button.disabled) return;
+let adminPasswordResetRunning = false;
+function memberPasswordResetUrl() {
+    const configured = document.querySelector('meta[name="stackup-password-reset-url"]')?.content.trim();
+    if (!configured) return null;
+    try {
+        const url = new URL(configured);
+        return url.protocol === 'https:' && url.hostname.endsWith('.workers.dev') &&
+            !url.username && !url.password && !url.port && !url.search && !url.hash &&
+            url.pathname === '/reset' ? url.href : null;
+    } catch {
+        return null;
+    }
+}
+
+async function callMemberWorker(route, body) {
+    const endpoint = memberPasswordResetUrl();
+    const operator = auth.currentUser;
+    if (!endpoint || !adminAllowed || testMode || !adminDialog.open || operator?.uid !== currentUserUid) {
+        throw new Error('Worker unavailable');
+    }
+    const token = await operator.getIdToken();
+    if (operator.uid !== currentUserUid || !adminAllowed || testMode || !adminDialog.open) {
+        throw new Error('Admin session changed');
+    }
+    const response = await fetch(new URL(route, endpoint), {
+        method: 'POST',
+        credentials: 'omit',
+        headers: {'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'},
+        body: JSON.stringify(body)
+    });
+    const data = await response.json();
+    if (!response.ok) {
+        const error = new Error('Worker request failed');
+        error.code = data.code;
+        throw error;
+    }
+    return data;
+}
+
+async function resetAdminMemberPassword(uid, name, button) {
+    if (!adminAllowed || testMode || !adminDialog.open || !uid || uid === currentUserUid ||
+        adminPasswordResetRunning || adminMemberAccessRunning || adminResetRunning ||
+        !adminResetDialog.open || button.hidden || button.disabled || !memberPasswordResetUrl()) return;
+    if (!confirm(name + ' 회원의 비밀번호를 초기화하고 새 임시 비밀번호를 발급할까요?')) return;
+
+    adminResetDialog.close();
+
+    const admin = currentUserUid;
+    const close = document.getElementById('admin-close');
+    const stillOpen = () => admin === currentUserUid && adminAllowed && adminDialog.open && !testMode;
+    adminPasswordResetRunning = true;
+    button.disabled = true;
+    close.disabled = true;
+    clearAdminCredential();
+    adminMessage.textContent = '임시 비밀번호를 발급하는 중이에요.';
+    try {
+        const data = await callMemberWorker('/reset', {uid});
+        if (!stillOpen()) return;
+        if (typeof data?.temporaryPassword !== 'string' || !data.temporaryPassword) throw new Error('Missing password');
+        credentialInput.value = data.temporaryPassword;
+        credentialBox.hidden = false;
+        adminMessage.textContent = data.profilePending
+            ? name + ' 회원의 임시 비밀번호를 발급했어요. 다음 로그인에서 비밀번호 변경 화면이 뜨는지 확인해 주세요.'
+            : name + ' 회원에게 아래 임시 비밀번호를 개인 메시지로 전달해 주세요.';
+        credentialBox.scrollIntoView({block: 'nearest'});
+        credentialInput.focus({preventScroll: true});
+        credentialInput.select();
+    } catch (error) {
+        if (!stillOpen()) return;
+        const messages = {
+            'permission-denied': '관리자 권한을 확인할 수 없어요. 관리자 계정과 서버 설정을 확인해 주세요.',
+            'unauthenticated': '관리자 계정으로 다시 로그인해 주세요.',
+            'aborted': '이미 초기화 중이에요. 잠시 뒤 확인해 주세요.',
+            'not-found': '회원 계정 또는 비밀번호 초기화 기능을 찾을 수 없어요. 배포 상태를 확인해 주세요.',
+            'failed-precondition': '회원의 로그인 상태를 확인해 주세요.',
+            'uncertain': '초기화 결과를 확인하지 못했어요. 2분 뒤 다시 초기화한 뒤 새로 발급된 비밀번호를 전달해 주세요.',
+            'unavailable': '초기화 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'
+        };
+        adminMessage.textContent = messages[error.code] || '비밀번호 초기화를 확인할 수 없어요. 잠시 뒤 다시 시도해 주세요.';
+    } finally {
+        adminPasswordResetRunning = false;
+        button.disabled = false;
+        close.disabled = false;
+    }
+}
+
+async function updateAdminMemberAccess(uid, name, disabled, button) {
+    if (!adminAllowed || !adminDialog.open || !uid || uid === currentUserUid ||
+        adminMemberAccessRunning || adminLoading || adminPasswordResetRunning || button.disabled) return;
+    const action = disabled ? '사용 중지' : '다시 활성화';
+    if (!confirm(`${name} 회원의 로그인을 ${action}할까요? 학습 기록은 보관돼요.`)) return;
     if (testMode) {
-        if (!confirm(`테스트 목록에서 ${name} 회원을 삭제할까요?`)) return;
-        saveAdminTestMembers({ ...readAdminTestMembers(), [uid]: null });
+        const member = members.find(candidate => candidate.id === uid);
+        if (!member) return;
+        saveAdminTestMembers({ ...readAdminTestMembers(), [uid]: { ...member.data(), loginDisabled: disabled } });
         refreshAdminMemberList();
+        adminMessage.textContent = `테스트 목록에서 ${name} 회원을 ${action}했어요.`;
+        document.getElementById('admin-access-' + uid)?.focus({preventScroll: true});
         return;
     }
-    if (!confirm(`${name}의 회원 정보와 학습 기록을 삭제할까요? Firebase 로그인 계정은 별도로 관리돼요.`)) return;
     const admin = currentUserUid;
-    button.disabled = true;
+    const close = document.getElementById('admin-close');
+    const stillOpen = () => admin === currentUserUid && adminAllowed && adminDialog.open && !testMode;
+    adminMemberAccessRunning = true;
+    close.disabled = true;
+    renderAdminMembers();
+    adminMessage.textContent = '회원 로그인 상태를 변경하는 중이에요.';
+    let reload = false;
     try {
-        await userDocument(uid).delete();
-        if (admin === currentUserUid && adminAllowed) {
-            await loadAdminMembers();
-            adminMessage.textContent = '회원의 저장 기록을 삭제했어요.';
-        }
+        const result = await callMemberWorker('/members/access', {uid, disabled});
+        if (result.disabled !== disabled) throw new Error('Access status unavailable');
+        if (!stillOpen()) return;
+        adminMemberStatuses.set(uid, disabled);
+        adminMessage.textContent = `${name} 회원을 ${action}했어요.`;
     } catch {
-        if (admin === currentUserUid && adminAllowed) adminMessage.textContent = '회원 기록을 삭제하지 못했어요. Firebase 권한을 확인해 주세요.';
+        if (!stillOpen()) return;
+        adminMemberStatuses.delete(uid);
+        adminMessage.textContent = '변경 결과를 확인하지 못했어요. 회원의 로그인 상태를 다시 확인할게요.';
+        reload = true;
     } finally {
-        button.disabled = false;
+        adminMemberAccessRunning = false;
+        close.disabled = false;
+        if (stillOpen()) {
+            renderAdminMembers();
+            if (reload) void loadAdminMembers();
+            else document.getElementById('admin-access-' + uid)?.focus({preventScroll: true});
+        }
     }
 }
 
@@ -1980,7 +2138,8 @@ function toggleVisibleAdminMembers() {
 }
 
 async function openAdminReset(scope = 'selected', memberId = '') {
-    if (!adminAllowed || adminResetRunning || adminResetDialog.open) return;
+    if (!adminAllowed || adminResetRunning || adminPasswordResetRunning ||
+        adminMemberAccessRunning || adminResetDialog.open) return;
     let targets = scope === 'member' ? [memberId] : [...selectedAdminMembers];
     if (scope === 'all' && testMode) {
         targets = members.map(member => member.id);
@@ -2002,6 +2161,15 @@ async function openAdminReset(scope = 'selected', memberId = '') {
     }
     if (!targets.length) return;
     adminResetTargets = targets;
+    const passwordButton = document.getElementById('admin-reset-password');
+    const member = scope !== 'all' && targets.length === 1 && targets[0] !== currentUserUid
+        ? members.find(candidate => candidate.id === targets[0]) : null;
+    passwordButton.hidden = !member || testMode || !memberPasswordResetUrl() ||
+        adminMemberStatuses.get(member.id) === true;
+    passwordButton.onclick = passwordButton.hidden ? null : () => {
+        const data = member.data();
+        void resetAdminMemberPassword(member.id, data.userId || data.email || '선택한', passwordButton);
+    };
     const options = progressResetDialog.querySelector('.reset-options').cloneNode(true);
     for (const choice of options.querySelectorAll('input')) choice.checked = false;
     document.getElementById('admin-reset-options').replaceChildren(options);
@@ -2140,6 +2308,9 @@ document.getElementById('admin-create').addEventListener('submit', async event =
 });
 
 document.getElementById('admin-filter').addEventListener('input', renderAdminMembers);
+adminDialog.addEventListener('cancel', event => {
+    if (adminPasswordResetRunning || adminMemberAccessRunning) event.preventDefault();
+});
 adminDialog.addEventListener('close', () => {
     clearAdminCredential();
     adminMessage.textContent = '';
@@ -2150,6 +2321,7 @@ adminDialog.addEventListener('close', () => {
 const jubCollection = document.getElementById('jub-collection');
 const jubPuzzleDialog = document.getElementById('jub-puzzle-dialog');
 const grapesPerHarvest = 5;
+const bunchesPerHarvest = 2;
 const grapesPerBoard = 10;
 const jubQuizPositions = [3, 6, 9];
 const jubPuzzleSize = 10;
@@ -2195,9 +2367,14 @@ function jubQuizForSlot(progress, position) {
     return { reward, ready: earnedJubGrapes(progress) >= reward };
 }
 
+function totalJubBunches(progress) {
+    // The base credit is one bunch per harvest, including harvests from previous versions.
+    return (progress.harvests || 0) + (progress.bonusBunches || 0);
+}
+
 function currentJubBunches(progress) {
     const used = Object.keys(progress.subMissionDays || {}).length;
-    return Math.max(0, (progress.harvests || 0) - used);
+    return Math.max(0, totalJubBunches(progress) - used);
 }
 
 function canStartJubSubMission(date) {
@@ -2221,7 +2398,7 @@ async function claimJubSubMissionDay(uid, date) {
 }
 
 function spentJubGrapes(progress) {
-    // Harvests saved before this update each used ten grapes.
+    // Earliest harvest records did not store how many grapes were used (ten per harvest).
     return progress.spentGrapes ?? (progress.harvests || 0) * 10;
 }
 
@@ -2287,7 +2464,7 @@ function renderJubRewards() {
             marker.disabled = !progressReady || jubHarvestPending || milestone !== nextHarvest || !ready;
             marker.classList.toggle('harvest-ready', !marker.disabled);
             slot.classList.toggle('harvest-ready', !marker.disabled);
-            marker.setAttribute('aria-label', `${position}번째 포도알 · 포도 수확`);
+            marker.setAttribute('aria-label', `${position}번째 포도알 · 포도 ${bunchesPerHarvest}송이 수확`);
             if (marker.disabled) marker.title = '포도알 5개가 모이면 수확할 수 있어요.';
             slot.append(marker);
         } else {
@@ -2296,7 +2473,7 @@ function renderJubRewards() {
         return slot;
     }));
     document.getElementById('jub-grape-status').textContent =
-        `오늘 ${today}/${additionsPerGrape} 문장 · 총 수확 ${jubRewards.harvests || 0}송이 · 현재 ${currentJubBunches(jubRewards)}송이`;
+        `오늘 ${today}/${additionsPerGrape} 문장 · 총 수확 ${totalJubBunches(jubRewards)}송이 · 현재 ${currentJubBunches(jubRewards)}송이`;
 }
 
 function cardsInJubChapter() {
@@ -2496,18 +2673,18 @@ async function harvestJubGrapes(milestone, restoreFocus) {
             if (milestone !== nextJubHarvestMilestone(progress) || available < grapesPerHarvest) {
                 return { patch: null, value: { progress, harvested: false } };
             }
-            const harvested = {
-                ...progress,
+            const credit = {
                 harvests: (progress.harvests || 0) + 1,
-                spentGrapes: spentJubGrapes(progress) + Math.min(available, grapesPerHarvest)
+                bonusBunches: (progress.bonusBunches || 0) + bunchesPerHarvest - 1,
+                spentGrapes: spentJubGrapes(progress) + grapesPerHarvest
             };
-            return { patch: { jubRewards: harvested }, value: { progress: harvested, harvested: true } };
+            return { patch: { jubRewards: credit }, value: { progress: { ...progress, ...credit }, harvested: true } };
         });
         if (uid !== currentUserUid) return;
         jubRewards = result.progress;
         if (result.harvested) {
             renderStackUpHome();
-            showAppNotice('포도 1송이를 수확했어요! 🍇 서브미션에 사용할 수 있어요.');
+            showAppNotice(`포도 ${bunchesPerHarvest}송이를 수확했어요! 🍇 서브미션에 사용할 수 있어요.`);
         }
     } catch {
         showAppNotice('포도를 수확하지 못했어요. 다시 시도해 주세요.');
@@ -3735,7 +3912,17 @@ function enableTextResize(field, handle) {
         const maximum = Math.max(180, Math.round(window.innerHeight * .75));
         field.style.height = Math.min(maximum, Math.max(60, height)) + 'px';
     }
-    handle.addEventListener('pointerdown', event => {
+    const key = field.id.startsWith('jub-edit-') ? 'stackup-height-' + field.id : null;
+    try {
+        const saved = key && Number(localStorage.getItem(key));
+        if (saved > 0 && Number.isFinite(saved)) resize(saved);
+    } catch {}
+    function saveHeight() {
+        if (key && field.style.height) {
+            try { localStorage.setItem(key, String(parseFloat(field.style.height))); } catch {}
+        }
+    }
+    handle.addEventListener('pointerdown' , event => {
         if (event.button !== 0 || drag) return;
         drag = {pointer:event.pointerId, y:event.clientY, height:field.getBoundingClientRect().height};
         handle.setPointerCapture(event.pointerId);
@@ -3746,18 +3933,35 @@ function enableTextResize(field, handle) {
     });
     for (const eventName of ['pointerup', 'pointercancel', 'lostpointercapture']) {
         handle.addEventListener(eventName, event => {
-            if (drag?.pointer === event.pointerId) drag = undefined;
+            if (drag?.pointer === event.pointerId) { drag = undefined; saveHeight(); }
         });
     }
     handle.addEventListener('keydown', event => {
         if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
         event.preventDefault();
         resize(field.getBoundingClientRect().height + (event.key === 'ArrowDown' ? 28 : -28));
+        saveHeight();
     });
 }
 
 
 registerTextareaResizers(document);
+
+function writingHasAnswer(text) {
+    return typeof text === 'string' &&
+        text.split('\n').some(line => /[A-Za-z]+\s+[A-Za-z]/.test(line) && !line.includes('___'));
+}
+
+function readWritingCache(key, fallback) {
+    try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
+    catch { return fallback; }
+}
+
+function latestWritingField(a, b) {
+    if (!a) return b;
+    if (!b) return a;
+    return b.time > a.time || b.time === a.time && b.token > a.token ? b : a;
+}
 
 // Keep each editable field separate so a later edit wins without replacing unrelated drafts.
 function createWritingCloud(uid, chapters) {
@@ -3773,14 +3977,10 @@ function createWritingCloud(uid, chapters) {
     let timer;
     let sequence = 0;
     let lastEditTime = 0;
-    let pending = readLocal(journalKey, {});
-    let imported = readLocal(migrationKey, false);
+    let pending = readWritingCache(journalKey, {});
+    let imported = readWritingCache(migrationKey, false);
     const legacy = imported ? {} : legacyDrafts();
 
-    function readLocal(key, fallback) {
-        try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
-        catch { return fallback; }
-    }
     function writeLocal(key, value) {
         try { localStorage.setItem(key, JSON.stringify(value)); }
         catch { /* Cloud sync can still proceed without a local journal. */ }
@@ -3788,7 +3988,7 @@ function createWritingCloud(uid, chapters) {
     function legacyDrafts() {
         const result = {};
         for (const chapter of Object.keys(chapters)) {
-            const data = readLocal('stackup.writing.v1:' + uid + ':' + chapter, null);
+            const data = readWritingCache('stackup.writing.v1:' + uid + ':' + chapter, null);
             if (!data) continue;
             const fields = {};
             const drafts = {english: data.monologue, ...data.monologueAnswers, ...data.answers};
@@ -3806,18 +4006,13 @@ function createWritingCloud(uid, chapters) {
         }
         return result;
     }
-    function latest(a, b) {
-        if (!a) return b;
-        if (!b) return a;
-        return b.time > a.time || b.time === a.time && b.token > a.token ? b : a;
-    }
     function notify() {
         for (const {chapter, receive} of listeners) {
             const cached = remote[chapter] || {};
             const queue = pending[chapter] || {};
             const view = {};
             for (const key of new Set([...Object.keys(cached), ...Object.keys(queue)])) {
-                const item = latest(cached[key], queue[key]);
+                const item = latestWritingField(cached[key], queue[key]);
                 try { view[key] = JSON.parse(item.value); } catch { /* Skip unreadable values. */ }
             }
             receive(view, failed ? '동기화하지 못했어요. 연결되면 다시 시도해요.' : '');
@@ -3847,7 +4042,7 @@ function createWritingCloud(uid, chapters) {
                     }
                     for (const [key, item] of Object.entries(queue[chapter] || {})) {
                         const previous = updates[key] || server[key];
-                        if (latest(previous, item) === item) updates[key] = item;
+                        if (latestWritingField(previous, item) === item) updates[key] = item;
                     }
                     if (Object.keys(updates).length) patch[chapter] = updates;
                 }
@@ -3858,7 +4053,7 @@ function createWritingCloud(uid, chapters) {
                 const current = {...accepted.stored[chapter], ...accepted.patch[chapter]};
                 remote[chapter] ||= {};
                 for (const [key, item] of Object.entries(current)) {
-                    remote[chapter][key] = latest(remote[chapter][key], item);
+                    remote[chapter][key] = latestWritingField(remote[chapter][key], item);
                 }
             }
             const remaining = {};
@@ -3888,7 +4083,7 @@ function createWritingCloud(uid, chapters) {
         const next = snapshot.data()?.stackUpWriting || {};
         for (const [chapter, fields] of Object.entries(next)) {
             const current = remote[chapter] ||= {};
-            for (const [key, item] of Object.entries(fields)) current[key] = latest(current[key], item);
+            for (const [key, item] of Object.entries(fields)) current[key] = latestWritingField(current[key], item);
         }
         ready ||= !snapshot.metadata.fromCache;
         if (ready) schedule(0);
@@ -3945,16 +4140,28 @@ const initStackUpWriting = (() => {
             host.hidden = true;
         }
         return {
-            show() {
+            show(requestedChapter) {
                 const nextAccount = accountId();
                 if (!nextAccount) return;
+                const target = Object.hasOwn(workbook, requestedChapter) ? requestedChapter : null;
                 host.hidden = false;
-                if (nextAccount === account) return;
-                cloud?.close();
-                unsaved.clear();
-                account = nextAccount;
-                cloud = account.startsWith('test:') ? null : createWritingCloud(account, workbook);
-                visit('01');
+                try {
+                    if (nextAccount === account) {
+                        if (target && target !== chapter) visit(target);
+                        return;
+                    }
+                    cloud?.close();
+                    unsaved.clear();
+                    account = nextAccount;
+                    cloud = account.startsWith('test:') ? null : createWritingCloud(account, workbook);
+                    visit(target || '01');
+                } catch (error) {
+                    stopWatching?.();
+                    cloud?.close();
+                    cloud = null;
+                    account = '';
+                    throw error;
+                }
             },
             hide,
             reset() {
@@ -4062,14 +4269,14 @@ const initStackUpWriting = (() => {
 
             function answerVisible(visible) {
                 composer.hidden = !visible;
-                el('answer-toggle').setAttribute('aria-expanded', String(visible));
+                const toggle = el('answer-toggle');
+                const label = visible ? '가리고 말해보기' : '답변 다시 보기';
+                toggle.setAttribute('aria-expanded', String(visible));
+                toggle.setAttribute('aria-label', label);
+                el('answer-toggle-tip').textContent = label;
             }
 
             registerTextareaResizers(root);
-
-            function hasAnswer(text) {
-                return text.split('\n').some(line => /[A-Za-z]+\s+[A-Za-z]/.test(line) && !line.includes('___'));
-            }
 
             const stopButtons = stages.map(stage => {
                 const stop = button(stage.name, () => goTo(stage));
@@ -4086,7 +4293,7 @@ const initStackUpWriting = (() => {
                 const current = activeStage();
                 for (const [index, stage] of stages.entries()) {
                     const stop = stopButtons[index];
-                    const complete = hasAnswer(draftFor(stage.id)?.input || '');
+                    const complete = writingHasAnswer(draftFor(stage.id)?.input);
                     stop.classList.toggle('is-complete', complete);
                     if (stage === current) stop.setAttribute('aria-current', 'step');
                     else stop.removeAttribute('aria-current');
@@ -4559,8 +4766,14 @@ let writingLoad;
 function loadWritingScript(file) {
     return new Promise((resolve, reject) => {
         const script = document.createElement('script');
-        script.src = file + '?v=20261207-lht-account-save';
-        script.onload = resolve;
+        script.src = file + '?v=20261207-jub-harvest';
+        script.onload = () => {
+            if (typeof stackUpWritingWorkbook !== 'undefined') resolve();
+            else {
+                script.remove();
+                reject(new Error(file + ' 교재 데이터를 찾지 못했어요.'));
+            }
+        };
         script.onerror = () => {
             script.remove();
             reject(new Error(file + ' 로딩 실패'));
@@ -4569,24 +4782,102 @@ function loadWritingScript(file) {
     });
 }
 
-async function openWritingWorkspace() {
-    writingHost.hidden = false;
-    if (writingWorkspace) {
-        writingWorkspace.show();
-        return;
+async function getWritingWorkbook() {
+    if (typeof stackUpWritingWorkbook === 'undefined') {
+        writingLoad ??= loadWritingScript('lht-workbook.js').catch(error => {
+            writingLoad = null;
+            throw error;
+        });
+        await writingLoad;
     }
-    writingHost.textContent = '작문 연습장을 준비하고 있어요.';
-    try {
-        if (typeof stackUpWritingWorkbook === 'undefined') {
-            writingLoad ??= loadWritingScript('lht-workbook.js');
-            await writingLoad;
+    return stackUpWritingWorkbook;
+}
+
+function writingCompletionByChapter(workbook, remote, account, localOnly = false) {
+    const pending = localOnly ? {} : readWritingCache('stackup.writing.pending.v1:' + account, {});
+    const useLocal = localOnly || !readWritingCache('stackup.writing.imported.v1:' + account, false);
+    return Object.keys(workbook).sort().map(chapter => {
+        const {monologueQuestions, questions} = workbook[chapter];
+        const ids = new Set([...monologueQuestions, ...questions].map(question => question.id));
+        const cached = useLocal ? readWritingCache('stackup.writing.v1:' + account + ':' + chapter, {}) : {};
+        const drafts = {english: cached.monologue, ...cached.monologueAnswers, ...cached.answers};
+        let completed = 0;
+        for (const id of ids) {
+            const key = id + ':input';
+            const field = latestWritingField(remote[chapter]?.[key], pending[chapter]?.[key]);
+            if (field) {
+                try { if (writingHasAnswer(JSON.parse(field.value))) completed++; }
+                catch { /* Unreadable cloud entries do not count as completed. */ }
+                continue;
+            }
+            const draft = drafts[id];
+            const input = Array.isArray(draft?.sentences)
+                ? [...draft.sentences, draft.input].filter(Boolean).join('\n') : draft?.input;
+            if (writingHasAnswer(input)) completed++;
         }
+        const total = ids.size;
+        return {chapter, completed, total, percent: total ? Math.round(completed / total * 100) : 0};
+    });
+}
+
+let writingProgressRequest = 0;
+async function renderMyWritingProgress() {
+    const uid = currentUserUid;
+    if (!uid) return;
+    const localOnly = testMode;
+    const account = localOnly ? 'test:' + uid : uid;
+    const request = ++writingProgressRequest;
+    const list = document.getElementById('writing-progress-list');
+    const status = document.getElementById('writing-progress-status');
+    const summary = document.getElementById('writing-progress-summary');
+    const current = () => request === writingProgressRequest && currentUserUid === uid && localOnly === testMode &&
+        mypageArea.style.display === 'block';
+    status.textContent = '작문 기록을 불러오는 중이에요.';
+    summary.textContent = '';
+    list.replaceChildren();
+    try {
+        const [workbook, data] = await Promise.all([
+            getWritingWorkbook(), localOnly ? {} : readProgressDocument(uid)
+        ]);
+        if (!current()) return;
+        const rows = writingCompletionByChapter(workbook, data.stackUpWriting || {}, account, localOnly);
+        let completedCount = 0;
+        let questionCount = 0;
+        for (const {chapter, completed, total, percent} of rows) {
+            completedCount += completed;
+            questionCount += total;
+            const row = element('li');
+            const button = missionButton('', 'ch-rate-box writing-progress-chapter', () => switchMainMode('lht', false, chapter));
+            button.setAttribute('aria-label', `챕터 ${chapter} 작문 연습장 열기, 답변 ${total}개 중 ${completed}개 완료 (${percent}%)`);
+            button.append(element('span', 'writing-chapter-label', 'CH ' + chapter),
+                element('strong', 'rate-val', percent + '%'),
+                element('span', 'rate-count', `${completed}/${total}`));
+            row.append(button);
+            list.append(row);
+        }
+        const percent = questionCount ? Math.round(completedCount / questionCount * 100) : 0;
+        summary.textContent = `(${percent}%, ${completedCount}/${questionCount})`;
+        status.textContent = '';
+    } catch {
+        if (current()) status.textContent = '작문 기록을 불러오지 못했어요. 마이페이지를 다시 열어 주세요.';
+    }
+}
+
+async function openWritingWorkspace(chapter) {
+    writingHost.hidden = false;
+    try {
+        if (writingWorkspace) {
+            writingWorkspace.show(chapter);
+            return;
+        }
+        writingHost.textContent = '작문 연습장을 준비하고 있어요.';
+        const workbook = await getWritingWorkbook();
         if (currentAppMode !== 'lht' || !currentUserUid || writingHost.hidden) return;
         writingHost.textContent = '';
         writingWorkspace ??= initStackUpWriting({
             host: writingHost,
             accountId: () => currentUserUid && (testMode ? 'test:' + currentUserUid : currentUserUid),
-            workbook: stackUpWritingWorkbook,
+            workbook,
             registerTextareaResizers,
             markup: document.getElementById('stackup-writing-view').innerHTML,
             catalog: () => {
@@ -4600,11 +4891,14 @@ async function openWritingWorkspace() {
                 });
             }
         });
-        writingWorkspace.show();
+        writingWorkspace.show(chapter);
     } catch (error) {
-        writingLoad = null;
         if (currentAppMode !== 'lht' || writingHost.hidden) return;
-        writingHost.textContent = '작문 연습장을 열지 못했어요. LHT 탭을 다시 눌러 주세요.';
+        const output = writingHost.shadowRoot || writingHost;
+        const message = typeof stackUpWritingWorkbook === 'undefined'
+            ? '교재 파일(lht-workbook.js)을 불러오지 못했어요. LHT 탭을 다시 눌러 주세요.'
+            : '작문 연습장을 열지 못했어요. LHT 탭을 다시 눌러 주세요.';
+        output.replaceChildren(element('p', '', message));
         console.error(error);
     }
 }
@@ -4850,6 +5144,7 @@ expressionSearchMore.addEventListener('click', () => {
             if (user) {
                 await initializeSignedInHome(user);
             } else {
+                closeQuizMic();
                 testMode = false;
                 writingWorkspace?.reset();
                 hideWritingWorkspace();
@@ -4867,8 +5162,9 @@ expressionSearchMore.addEventListener('click', () => {
                 hideMemberAdmin();
                 document.getElementById('test-controls').hidden = true;
                 clearMissionState();
-                sessionRecordCache.forEach(url => URL.revokeObjectURL(url));
+                sessionRecordCache.forEach(releaseQuizRecordingSource);
                 sessionRecordCache.clear();
+                pendingQuizRatings.clear();
                 loginScreen.style.display = 'flex';
                 document.querySelector('.main-content').inert = false;
                 document.getElementById('app-startup-error').hidden = true;
@@ -4953,6 +5249,8 @@ expressionSearchMore.addEventListener('click', () => {
         currentUserUid = null, currentMemberId = '', cardStats = {}, savedJubs = [], progressReady = false;
 
     let studyListeningRange = null;
+    let studyPlaybackRows = [];
+    let studyPlaybackIndex = -1;
     let studySegment = null;
     let studyAudioFrame = 0;
     let studyRepeatLimit = Number(localStorage.getItem('stackup_v2_repeat')) || 2;
@@ -4966,6 +5264,7 @@ expressionSearchMore.addEventListener('click', () => {
 
 
     let quizRoundCards = new Set();
+    const pendingQuizRatings = new Map();
     let savingQuizRound = null;
     let quizOrigin = null;
     let currentAppMode = 'study'; // 학습과 툭탁
@@ -4992,6 +5291,8 @@ expressionSearchMore.addEventListener('click', () => {
     let autoQuizPace = 1.5;
     const MAX_RECORDING_MS = 5 * 60 * 1000;
     let activeCapture = null;
+    let quizMic = null;
+    window.addEventListener('pagehide', closeQuizMic);
     let playbackRequest = 0;
 
     const loginScreen = document.getElementById('login-screen'),
@@ -5003,6 +5304,9 @@ expressionSearchMore.addEventListener('click', () => {
           quizPlayArea = document.getElementById('quiz-play-area'),
           quizCardRenderZone = document.getElementById('quiz-card-render-zone'),
           statusIcon = document.getElementById('global-status-icon'),
+          studySentenceNav = document.getElementById('study-sentence-nav'),
+          previousStudySentence = document.getElementById('study-sentence-previous'),
+          nextStudySentence = document.getElementById('study-sentence-next'),
           player = document.getElementById('player'),
           practiceBarSection = document.getElementById('practice-bar-section'),
           sidebar = document.getElementById('sidebar');
@@ -5029,6 +5333,7 @@ expressionSearchMore.addEventListener('click', () => {
     
     document.getElementById('user-pw').addEventListener('keypress', e => { if (e.key === 'Enter') handleLoginSubmit(); });
     async function handleLogout() {
+        closeQuizMic();
         endAutoQuiz();
         stopAll();
         if (!auth) return;
@@ -5046,7 +5351,10 @@ expressionSearchMore.addEventListener('click', () => {
         }
     }
 
-    function showEntryScreen(preview = null) {
+    function showEntryScreen(preview = null, trackerReturn = null) {
+        closeQuizMic();
+        const entryId = ++homeEntryId;
+        setTrackerStudyOrigin(null);
         currentAppMode = 'home';
         isQuizMode = false;
         syncMainModeTabs('home');
@@ -5057,7 +5365,7 @@ expressionSearchMore.addEventListener('click', () => {
         dailyReview = null;
         quizRoundCards = new Set();
         restoreStudyDisplayAfterMission();
-        document.body.classList.remove('mission-study', 'mission-quiz', 'tracker-study');
+        document.body.classList.remove('mission-study', 'mission-quiz');
         document.getElementById('home-mission-notice').hidden = true;
         document.body.classList.add('stack-home');
         if (preview) {
@@ -5091,7 +5399,7 @@ expressionSearchMore.addEventListener('click', () => {
         // 💡 화면 렌더링 딜레이를 완벽히 뚫고 스크롤을 무조건 0으로 끌어올림!
         // 💡 1048번째 줄 에러 완벽 해결 (document.gif(...) 오타 제거)
         const resetScroll = () => {
-            if (!document.body.classList.contains('stack-home')) return;
+            if (entryId !== homeEntryId || !document.body.classList.contains('stack-home')) return;
             window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
             document.body.scrollTop = 0; 
             document.documentElement.scrollTop = 0;
@@ -5103,6 +5411,11 @@ expressionSearchMore.addEventListener('click', () => {
             }
         };
 
+        if (trackerReturn) {
+            document.getElementById('main-scroll-area').scrollTo({ top: trackerReturn.scrollTop, behavior: 'instant' });
+            document.getElementById(trackerReturn.partId)?.focus({ preventScroll: true });
+            return;
+        }
         resetScroll();
         setTimeout(resetScroll, 50);
         setTimeout(resetScroll, 300);
@@ -5156,12 +5469,14 @@ expressionSearchMore.addEventListener('click', () => {
     }
 
     function toggleMyPageView() {
+        closeQuizMic();
         quizOrigin = null;
         endAutoQuiz();
         dailyReview = null;
         quizRoundCards = new Set();
         restoreStudyDisplayAfterMission();
-        document.body.classList.remove('stack-home', 'mission-study', 'mission-quiz', 'tracker-study');
+        setTrackerStudyOrigin(null);
+        document.body.classList.remove('stack-home', 'mission-study', 'mission-quiz');
         stopAll();
         entryScreen.style.display = 'none';
         if (mypageArea.style.display === 'block') { 
@@ -5178,6 +5493,7 @@ expressionSearchMore.addEventListener('click', () => {
             setStudyToolbarVisible(false);
             closeStudySidebar();
             mypageArea.style.display = 'block';
+            void renderMyWritingProgress();
             document.getElementById('main-scroll-area').scrollTop = 0;
             
             document.getElementById('top-left-modes').style.display = 'flex';
@@ -5223,7 +5539,7 @@ expressionSearchMore.addEventListener('click', () => {
                 stackUpHome: { practiceReviews: { [key]: { effectiveDay, priorStatus, memory: result } } }
             };
         }, { refreshHome: false });
-        updateMyPageStatisticsUI();
+        if (mypageArea.style.display === 'block') updateMyPageStatisticsUI();
     }
 
     function updateMyPageStatisticsUI() {
@@ -5266,6 +5582,8 @@ expressionSearchMore.addEventListener('click', () => {
         const metrics = [
             ['패널티', `${penalties}회`, 'my-learning-penalties'],
             ['미션 완료', `${completed}/${totalMissions}일 (${missionPercent}%)`, 'my-learning-missions'],
+            ['줍줍 완료', `${earnedJubGrapes(jubRewards)}일`, ''],
+            ['누적 🍇', `${totalJubBunches(jubRewards)}송이`, 'my-learning-grapes'],
             ['줍줍', `${originals}문장`, '', 'originals'],
             ['변형', `${variants}문장`, '', 'variants'],
             ['메모', `${memos}개`, '', 'memos']
@@ -5398,13 +5716,15 @@ expressionSearchMore.addEventListener('click', () => {
     }
 
     // 💡 메인 모드 스위처 (학습 / 툭탁 연습)
-    function switchMainMode(mode, skipRestore = false) {
+    function switchMainMode(mode, skipRestore = false, writingChapter) {
+        closeQuizMic();
         quizOrigin = null;
         endAutoQuiz();
         dailyReview = null;
         quizRoundCards = new Set();
         restoreStudyDisplayAfterMission();
-        document.body.classList.remove('stack-home', 'mission-study', 'mission-quiz', 'tracker-study');
+        setTrackerStudyOrigin(null);
+        document.body.classList.remove('stack-home', 'mission-study', 'mission-quiz');
         currentAppMode = mode;
         quizMemoMode = false;
         isQuizMode = (mode === 'quiz');
@@ -5429,7 +5749,7 @@ expressionSearchMore.addEventListener('click', () => {
             quizPlayArea.style.display = 'none';
             quizSetupArea.style.display = 'none';
             document.getElementById('main-scroll-area').scrollTop = 0;
-            void openWritingWorkspace();
+            void openWritingWorkspace(writingChapter);
             return;
         }
         if (mode === 'jub') {
@@ -5969,6 +6289,7 @@ function loadContent(wk, type, el) {
 
         quizSetupArea.style.display = 'none';
         quizPlayArea.style.display = 'block';
+        prepareQuizMic();
         renderQuizCard();
 
         document.getElementById('main-scroll-area').scrollTop = 0;
@@ -6008,14 +6329,17 @@ function loadContent(wk, type, el) {
 
 function resetQuizSetup() {
     if (savingQuizRound === quizRoundCards) return;
+    closeQuizMic();
     if (quizOrigin) {
-        const { view, scrollTop, previousMode, restore } = quizOrigin;
+        const { view, scrollTop, previousMode, restore, trackerOrigin } = quizOrigin;
         if (view === 'search' || view === 'learning-list') {
             restore();
             return;
         }
-        if (view === 'study' || view === 'jub') switchMainMode(view);
-        else {
+        if (view === 'study' || view === 'jub') {
+            switchMainMode(view);
+            if (trackerOrigin) setTrackerStudyOrigin(trackerOrigin);
+        } else {
             currentAppMode = previousMode;
             toggleMyPageView();
         }
@@ -6063,7 +6387,7 @@ function renderQuizCard() {
     const missionRating = alreadyReviewed
         ? dailyReview?.ratings?.[progressKey] || missionState.days?.[dailyReview.date]?.review?.ratings?.[progressKey]
         : null;
-    const activeRating = dailyReview ? missionRating : savedStatus;
+    const activeRating = dailyReview ? missionRating : pendingQuizRatings.get(cardEvaluationKey(qItem))?.status ?? savedStatus;
     const displayedRating = activeRating || savedStatus;
     const currentSpeed = parseFloat(localStorage.getItem('stackup_v2_speed')) || 1.0;
     const getSpeedClass = (s) => currentSpeed === s ? 'active' : '';
@@ -6163,15 +6487,7 @@ function renderQuizCard() {
 
     updateQuizStatusBadge(document.getElementById('quiz-status-badge'), displayedRating);
 
-    const recordPlayer = document.getElementById('record-player');
-    if (savedRecording) {
-        recordedAudioUrl = savedRecording;
-        recordPlayer.src = recordedAudioUrl;
-        recordPlayer.load();
-    } else {
-        recordedAudioUrl = null;
-        recordPlayer.removeAttribute('src');
-    }
+    setQuizRecordingSource(savedRecording);
 
 
 
@@ -6339,6 +6655,17 @@ function navigateQuiz(dir, isAuto = false) {
         return;
     }
     const mark = partRoundKey(qItem) + '_' + cardKey(qItem);
+    const saving = pendingQuizRatings.get(cardEvaluationKey(qItem));
+    if (dir > 0 && saving) {
+        if (!saving.advance) {
+            saving.advance = true;
+            const round = quizRoundCards;
+            saving.finished.then(ok => {
+                if (ok && round === quizRoundCards && quizPool[currentQuizIndex] === qItem && quizPlayArea.style.display === 'block') navigateQuiz(dir, isAuto);
+            });
+        }
+        return;
+    }
     if (dir > 0 && !isAutoQuizMode && !quizRoundCards.has(mark) && !cardStatus(qItem)) {
         requestRatingBeforeNext(qItem);
         return;
@@ -6410,37 +6737,200 @@ function navigateQuiz(dir, isAuto = false) {
         else start();
     }
 
+    function setQuizRecordingSource(url) {
+        recordedAudioUrl = url || null;
+        const recording = document.getElementById('record-player');
+        if (recording.getAttribute('src') === recordedAudioUrl) return;
+        if (recordedAudioUrl) recording.src = recordedAudioUrl;
+        else recording.removeAttribute('src');
+        recording.load();
+    }
+
+    function releaseQuizRecordingSource(url) {
+        if (url?.startsWith('blob:')) URL.revokeObjectURL(url);
+    }
+
+    function readQuizRecordingDataUrl(recording) {
+        return new Promise(resolve => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+            reader.onerror = reader.onabort = () => resolve(null);
+            reader.readAsDataURL(recording);
+        }).catch(() => null);
+    }
+
     function beginCardRecording(key) {
         return beginCapture({
-            accept: blob => {
+            regularQuiz: !dailyReview,
+            accept: (blob, dataUrl) => {
                 const previous = sessionRecordCache.get(key);
-                const next = URL.createObjectURL(blob);
+                const next = dataUrl || URL.createObjectURL(blob);
                 sessionRecordCache.set(key, next);
                 const current = quizPool[currentQuizIndex];
                 if (current && cardKey(current) === key && quizPlayArea.style.display === 'block') {
-                    recordedAudioUrl = next;
-                    const player = document.getElementById('record-player');
-                    player.src = next;
-                    player.load();
+                    setQuizRecordingSource(next);
                 }
-                if (previous) URL.revokeObjectURL(previous);
+                releaseQuizRecordingSource(previous);
             }
         });
     }
 
-    async function beginCapture({ accept, preferM4a = false }) {
+    function isDesktopRecordingDevice() {
+        return window.matchMedia('(pointer: fine) and (hover: hover)').matches;
+    }
+
+    function prepareQuizMic(audio = true) {
+        if (quizMic || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return;
+        const mic = {stream: null, pending: null};
+        quizMic = mic;
+        mic.pending = navigator.mediaDevices.getUserMedia({audio})
+            .then(stream => {
+                if (quizMic === mic) {
+                    mic.stream = stream;
+                    return stream;
+                }
+                stream.getTracks().forEach(track => track.stop());
+                return null;
+            })
+            .catch(() => null)
+            .finally(() => { mic.pending = null; });
+    }
+
+    function closeQuizMic() {
+        const stream = quizMic?.stream;
+        quizMic = null;
+        if (!stream) return;
+        if (activeCapture?.stream === stream) stopRecording();
+        else stream.getTracks().forEach(track => track.stop());
+    }
+
+    function releaseCapture(capture) {
+        if (capture.context) {
+            capture.reference?.stop();
+            capture.micSource?.disconnect();
+            capture.mix?.stream.getTracks().forEach(track => track.stop());
+            void capture.context.close().catch(() => {});
+            capture.context = null;
+        }
+        clearTimeout(capture.limitTimer);
+        const stream = capture.stream;
+        capture.stream = null;
+        if (stream && stream !== quizMic?.stream) stream.getTracks().forEach(track => track.stop());
+    }
+
+    function measureRecordingChannel(samples) {
+        let energy = 0;
+        for (const sample of samples) energy += sample * sample;
+        return {samples, energy};
+    }
+
+    function encodeRecordingWav(samples, sampleRate) {
+        const bytes = new ArrayBuffer(44 + samples.length * 2);
+        const view = new DataView(bytes);
+        for (const [offset, text] of [[0, 'RIFF'], [8, 'WAVEfmt '], [36, 'data']]) {
+            for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
+        }
+        view.setUint32(4, bytes.byteLength - 8, true);
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true); // PCM
+        view.setUint16(22, 1, true); // Mono
+        view.setUint32(24, sampleRate, true);
+        view.setUint32(28, sampleRate * 2, true);
+        view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true);
+        view.setUint32(40, samples.length * 2, true);
+        for (let i = 0; i < samples.length; i++) {
+            const sample = Math.max(-1, Math.min(1, samples[i]));
+            view.setInt16(44 + i * 2, Math.round(sample * 32767), true);
+        }
+        return new Blob([bytes], {type: 'audio/wav'});
+    }
+
+    async function centerOneSidedRecording(blob, settings) {
+        const Decoder = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+        if (!Decoder) return blob;
+        let timer;
+        try {
+            // Offline decoding does not open or change a live Bluetooth/audio output route.
+            const inputRate = settings.sampleRate;
+            const sampleRate = inputRate >= 8000 && inputRate <= 96000 ? inputRate : 48000;
+            const decoder = new Decoder(1, 1, sampleRate);
+            const bytes = await blob.arrayBuffer();
+            const audio = await Promise.race([
+                decoder.decodeAudioData(bytes),
+                new Promise(resolve => { timer = setTimeout(() => resolve(null), 4000); })
+            ]);
+            if (!audio?.length || audio.numberOfChannels < 2) return blob;
+            const channels = Array.from({length: audio.numberOfChannels}, (_, index) =>
+                measureRecordingChannel(audio.getChannelData(index))).sort((a, b) => b.energy - a.energy);
+            const [main, other] = channels;
+            // Keep balanced stereo and center a clearly one-sided recording at its original level.
+            return main.energy > other.energy * 10
+                ? encodeRecordingWav(main.samples, audio.sampleRate) : blob;
+        } catch {
+            return blob;
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    async function playMissionReference(capture, start, end, leadIn) {
+        const request = ++playbackRequest;
+        const context = capture.context;
+        try {
+            if (context.state !== 'running') await context.resume();
+            if (!capture.referenceBuffer) {
+                capture.referenceBuffer = fetch(player.currentSrc || player.src)
+                    .then(response => {
+                        if (!response.ok) throw new Error('음원을 불러오지 못했어요.');
+                        return response.arrayBuffer();
+                    }).then(bytes => context.decodeAudioData(bytes))
+                    .catch(error => { capture.referenceBuffer = null; throw error; });
+            }
+            const buffer = await capture.referenceBuffer;
+            if (request !== playbackRequest || activeCapture !== capture || capture.stopping || context.state === 'closed') return;
+            const source = context.createBufferSource();
+            source.buffer = buffer;
+            source.playbackRate.value = studyPlaybackSpeed;
+            source.connect(context.destination);
+            source.connect(capture.mix);
+            capture.reference = source;
+            source.onended = () => {
+                source.disconnect();
+                if (capture.reference !== source) return;
+                capture.reference = null;
+                mainStudyContainer.querySelectorAll('.playing, .active-play, .chunk.active')
+                    .forEach(el => el.classList.remove('playing', 'active-play', 'active'));
+            };
+            const from = Math.max(0, start - leadIn);
+            source.start(0, from, Math.max(0, Math.min(end - studyEndTrim(start, end), buffer.duration) - from));
+        } catch (error) {
+            if (request !== playbackRequest || activeCapture !== capture || capture.stopping) return;
+            stopAll({keepRecording: true});
+            showAppNotice('원어민 음원을 열지 못했어요. 내 녹음은 계속됩니다.');
+        }
+    }
+
+    function createAudioRecorder(stream, preferM4a) {
+        if (preferM4a && MediaRecorder.isTypeSupported?.('audio/mp4')) {
+            try {
+                return new MediaRecorder(stream, {mimeType: 'audio/mp4'});
+            } catch (error) {
+                if (error.name !== 'NotSupportedError') throw error;
+            }
+        }
+        return new MediaRecorder(stream);
+    }
+
+    async function beginCapture({ accept, preferM4a = false, regularQuiz = false, includeSpeakerAudio = false }) {
         if (activeCapture) return;
         stopAll();
         const capture = { uid: currentUserUid, recorder: null, stream: null, started: false, stopping: false };
         activeCapture = capture;
         syncMicButtons();
         const chunks = [];
-        const release = () => {
-            clearTimeout(capture.limitTimer);
-            capture.stream?.getTracks().forEach(track => track.stop());
-        };
         const failure = message => {
-            release();
+            releaseCapture(capture);
             if (activeCapture !== capture) return;
             activeCapture = null;
             syncMicButtons();
@@ -6451,17 +6941,42 @@ function navigateQuiz(dir, isAuto = false) {
             if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
                 throw new Error('마이크를 사용할 수 있는 HTTPS 브라우저에서 열어 주세요.');
             }
-            capture.stream = await navigator.mediaDevices.getUserMedia({
-                audio: {
-                    echoCancellation: false,
-                    noiseSuppression: false,
-                    autoGainControl: false
-                }
+            const desktop = isDesktopRecordingDevice();
+            const Context = window.AudioContext || window.webkitAudioContext;
+            if (includeSpeakerAudio && Context) {
+                capture.context = new Context();
+                capture.contextReady = capture.context.resume().then(() => true, () => false);
+            }
+            const audio = true;
+            const mic = regularQuiz || includeSpeakerAudio ? quizMic : null;
+            const readyStream = mic?.pending ? await mic.pending : mic?.stream;
+            if (activeCapture !== capture) return;
+            capture.stream = readyStream?.getAudioTracks().some(track => track.readyState === 'live' && track.enabled && !track.muted) ? readyStream : await navigator.mediaDevices.getUserMedia({audio});
+            if (activeCapture !== capture) { releaseCapture(capture); return; }
+            if (mic && quizMic === mic) {
+                if (readyStream && readyStream !== capture.stream) readyStream.getTracks().forEach(track => track.stop());
+                if (!desktop || includeSpeakerAudio) quizMic = null;
+                else mic.stream = capture.stream;
+            }
+            const track = capture.stream.getAudioTracks()[0];
+            const settings = track?.getSettings?.() || {};
+            console.info('Stack Up 녹음 설정', {
+                inputDevice: track?.label || '브라우저 미보고',
+                inputChannels: settings.channelCount ?? '브라우저 미보고',
+                autoGainControl: settings.autoGainControl ?? '브라우저 미보고',
+                noiseSuppression: settings.noiseSuppression ?? '브라우저 미보고',
+                echoCancellation: settings.echoCancellation ?? '브라우저 미보고'
             });
-            if (activeCapture !== capture) { release(); return; }
-            const useM4a = preferM4a && MediaRecorder.isTypeSupported?.('audio/mp4');
-            const recorder = useM4a ? new MediaRecorder(capture.stream, { mimeType: 'audio/mp4' })
-                : new MediaRecorder(capture.stream);
+            let inputStream = capture.stream;
+            if (includeSpeakerAudio) {
+                if (!capture.context || !await capture.contextReady) throw new Error('녹음용 오디오를 열지 못했어요. 다시 시도해 주세요.');
+                if (activeCapture !== capture) { releaseCapture(capture); return; }
+                capture.mix = capture.context.createMediaStreamDestination();
+                capture.micSource = capture.context.createMediaStreamSource(capture.stream);
+                capture.micSource.connect(capture.mix);
+                inputStream = capture.mix.stream;
+            }
+            const recorder = createAudioRecorder(inputStream, preferM4a);
             capture.recorder = recorder;
             recorder.onstart = () => {
                 if (activeCapture !== capture || capture.stopping) return;
@@ -6473,16 +6988,21 @@ function navigateQuiz(dir, isAuto = false) {
             };
             recorder.ondataavailable = event => { if (event.data?.size) chunks.push(event.data); };
             recorder.onerror = () => failure('녹음 장치에서 오류가 발생했어요.');
-            recorder.onstop = () => {
-                release();
+            recorder.onstop = async () => {
+                releaseCapture(capture);
+                if (activeCapture !== capture) return;
+                capture.stopping = true;
+                syncMicButtons();
+                const raw = new Blob(chunks, { type: recorder.mimeType || chunks[0]?.type || '' });
+                const recording = raw.size && desktop && !includeSpeakerAudio ? await centerOneSidedRecording(raw, settings) : raw;
+                const dataUrl = recording.size && regularQuiz ? await readQuizRecordingDataUrl(recording) : null;
                 if (activeCapture !== capture) return;
                 activeCapture = null;
                 if (capture.uid !== currentUserUid) return;
-                const blob = new Blob(chunks, { type: recorder.mimeType || chunks[0]?.type || '' });
-                if (blob.size) {
-                    accept(blob);
+                if (recording.size) {
+                    accept(recording, dataUrl);
                 } else {
-                    alert('녹음 데이터가 비어 있어요. 이어폰과 마이크 연결을 확인하고 다시 녹음해 주세요.');
+                    alert('녹음 데이터가 비어 있어요. 마이크 입력을 확인한 뒤 다시 녹음해 주세요.');
                 }
                 syncMicButtons();
                 capture.afterStop?.();
@@ -6500,6 +7020,7 @@ function navigateQuiz(dir, isAuto = false) {
         if (afterStop) capture.afterStop = afterStop;
         if (!capture.recorder) {
             activeCapture = null;
+            releaseCapture(capture);
             syncMicButtons();
             afterStop?.();
             return;
@@ -6511,7 +7032,7 @@ function navigateQuiz(dir, isAuto = false) {
         try {
             capture.recorder.stop();
         } catch (error) {
-            capture.stream.getTracks().forEach(track => track.stop());
+            releaseCapture(capture);
             activeCapture = null;
             syncMicButtons();
             capture.afterStop?.();
@@ -6527,6 +7048,7 @@ function navigateQuiz(dir, isAuto = false) {
         const button = document.getElementById('play-record-btn');
         const label = document.getElementById('record-btn-text');
         try {
+            recording.playbackRate = player.playbackRate;
             await recording.play();
             if (request !== playbackRequest || recording.paused || !button.isConnected) return;
             label.textContent = '⏹️ 재생 정지';
@@ -6540,42 +7062,65 @@ function navigateQuiz(dir, isAuto = false) {
         }
     }
 
+    function syncQuizRatingSelection(key, status) {
+        const current = quizPool[currentQuizIndex];
+        if (dailyReview || quizPlayArea.style.display !== 'block' || !current || cardEvaluationKey(current) !== key) return;
+        updateQuizStatusBadge(document.getElementById('quiz-status-badge'), status);
+        document.getElementById('status-choice-grp')?.querySelectorAll('.status-badge-btn').forEach(candidate => {
+            const selected = candidate.textContent.trim() === status;
+            candidate.classList.toggle('disabled-gray', !selected);
+            candidate.setAttribute('aria-pressed', String(selected));
+        });
+    }
+
     async function submitStatusClick(status, button) {
         const card = quizPool[currentQuizIndex];
         if (!card || dailyReview?.finishing || button.parentElement.dataset.saving) return;
         const group = button.parentElement;
-        group.dataset.saving = 'true';
+        const key = cardEvaluationKey(card);
+        const review = dailyReview;
+        if (!review && pendingQuizRatings.has(key)) return;
+
+        const pending = {status};
+        if (review) group.dataset.saving = 'true';
+        else {
+            pending.finished = new Promise(resolve => { pending.resolve = resolve; });
+            pendingQuizRatings.set(key, pending);
+            syncQuizRatingSelection(key, status);
+        }
+
         try {
-            if (dailyReview?.kind === 'jubReview') {
-                await scoreJubDailyReview(dailyReview, card, status);
-                return true;
+            if (review?.kind === 'jubReview') await scoreJubDailyReview(review, card, status);
+            else if (review) await scoreDailyReview(review, card, status);
+            else {
+                await saveSentenceStatusToCloud(card, status);
+                pending.resolve(true);
             }
-            if (dailyReview) { await scoreDailyReview(dailyReview, card, status); return true; }
-            await saveSentenceStatusToCloud(card, status);
-            if (quizPool[currentQuizIndex] !== card || !button.isConnected) return;
-            updateQuizStatusBadge(document.getElementById('quiz-status-badge'), status);
-            button.parentElement.querySelectorAll('.status-badge-btn').forEach(candidate => {
-                candidate.classList.toggle('disabled-gray', candidate !== button);
-                candidate.setAttribute('aria-pressed', String(candidate === button));
-            });
             return true;
         } catch (error) {
+            pending.resolve?.(false);
+            if (pendingQuizRatings.get(key) === pending) syncQuizRatingSelection(key, cardStatus(card));
             alert('성취도를 저장하지 못했어요. ' + error.message);
         } finally {
-            delete group.dataset.saving;
+            if (pendingQuizRatings.get(key) === pending) pendingQuizRatings.delete(key);
+            if (review) delete group.dataset.saving;
         }
     }
 
-    function scrollToActive(el) {
+    function scrollToActive(el, topOffset = 0.25) {
         if (!el) return;
         const container = document.getElementById('main-scroll-area');
-        container.scrollTo({ top: el.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - (container.clientHeight * 0.25), behavior: 'smooth' });
+        const top = el.getBoundingClientRect().top - container.getBoundingClientRect().top +
+            container.scrollTop - container.clientHeight * topOffset;
+        container.scrollTo({ top, behavior: 'smooth' });
     }
 
     mainStudyContainer.addEventListener('click', event => {
-        if (isQuizMode || activeCapture) return;
+        const recordingMission = document.body.classList.contains('mission-study');
+        if (isQuizMode || (activeCapture && !recordingMission)) return;
         const contextButton = event.target.closest('[data-study-memo-index]');
         if (contextButton) {
+            if (activeCapture) return;
             const wk = lastStudyChapter;
             const type = lastStudyType;
             const data = partItems(wk, type)[Number(contextButton.dataset.studyMemoIndex)];
@@ -6589,29 +7134,29 @@ function navigateQuiz(dir, isAuto = false) {
         const chunkStart = Number(chunk?.dataset.s);
         const chunkEnd = Number(chunk?.dataset.e);
 
+        const playbackOptions = {keepRecording: recordingMission};
         if (row && chunkEnd > chunkStart) {
             if (isAutoPlaying) showAppNotice('듣기모드 OFF', { square: true });
-            stopAll();
+            stopAll(playbackOptions);
             chunk.classList.add('active');
-            playPart(chunkStart, chunkEnd);
+            playPart(chunkStart, chunkEnd, undefined, playbackOptions);
             return;
         }
 
         const start = Number(row?.dataset.start);
         const end = Number(row?.dataset.end);
-        if (end > start) {
+        if (event.target.closest('.play-btn, .badge') && end > start) {
             const shouldStop = !isAutoPlaying && row.classList.contains('playing');
             if (isAutoPlaying) showAppNotice('듣기모드 OFF', { square: true });
-            stopAll();
+            stopAll(playbackOptions);
             if (!shouldStop) {
                 row.classList.add('playing', 'active-play');
                 scrollToActive(row);
-                playPart(start, end);
+                playPart(start, end, undefined, playbackOptions);
             }
             return;
         }
 
-        // Text-only cards still toggle their secondary text.
         const card = event.target.closest('.card');
         if (!card) return;
         const hidden = document.body.classList.contains('hide-details');
@@ -6636,8 +7181,9 @@ function navigateQuiz(dir, isAuto = false) {
             !lastStudyChapter || !lastStudyType || document.getElementById('study-tuktak-button').disabled) return;
 
         const scrollTop = document.getElementById('main-scroll-area').scrollTop;
+        const trackerOrigin = trackerStudyOrigin;
         switchMainMode('quiz');
-        quizOrigin = { view: 'study', scrollTop };
+        quizOrigin = { view: 'study', scrollTop, trackerOrigin };
         startQuizPool(null, { chapters: [lastStudyChapter], types: [lastStudyType], includeStudied: true });
     }
 
@@ -6689,46 +7235,77 @@ function navigateQuiz(dir, isAuto = false) {
         statusIcon.textContent = '⏹️';
         statusIcon.setAttribute('aria-label', '전체듣기 중지');
         statusIcon.title = '전체듣기 중지';
+        studyPlaybackRows = rows;
         if (!isShadowing) {
-            const orderedRows = rows.sort((a, b) => Number(a.dataset.start) - Number(b.dataset.start));
+            studyPlaybackRows.sort((a, b) => Number(a.dataset.start) - Number(b.dataset.start));
             studyListeningRange = {
-                rows: orderedRows,
-                start: Number(orderedRows[0].dataset.start),
-                end: Math.max(...orderedRows.map(row => Number(row.dataset.end))),
-                highlighted: null
+                end: Math.max(...studyPlaybackRows.map(row => Number(row.dataset.end))),
+                bySentence: lastStudyType === 'useful_mystory' || lastStudyType === 'useful_realconvo'
             };
-            playListeningPass();
+        }
+        playStudySentence(0);
+    }
+
+    function syncStudySentenceNav() {
+        studySentenceNav.hidden = !isAutoPlaying || studyPlaybackRows.length < 2;
+        previousStudySentence.setAttribute('aria-disabled', String(studyPlaybackIndex <= 0));
+        nextStudySentence.setAttribute('aria-disabled', String(studyPlaybackIndex >= studyPlaybackRows.length - 1));
+    }
+
+    function highlightStudySentence(index) {
+        if (index === studyPlaybackIndex) return;
+        studyPlaybackRows[studyPlaybackIndex]?.classList.remove('active-play', 'playing');
+        studyPlaybackIndex = index;
+        const row = studyPlaybackRows[index];
+        row.classList.add('active-play', 'playing');
+        syncStudySentenceNav();
+        scrollToActive(row, 0.08);
+    }
+
+    function playStudySentence(index, leadIn) {
+        const row = studyPlaybackRows[index];
+        const start = Number(row.dataset.start);
+        highlightStudySentence(index);
+        if (studyListeningRange?.bySentence) {
+            const end = Number(row.dataset.end);
+            const trim = Math.min(0.5, (end - start) / 4);
+            playPart(start, end - trim, 1);
             return;
         }
-
-        const first = rows[0];
-        first.classList.add('active-play', 'playing');
-        scrollToActive(first);
-        playPart(Number(first.dataset.start), Number(first.dataset.end));
+        if (studyListeningRange) studyListeningRange.holdHighlightUntil = leadIn > 0 ? start : 0;
+        playPart(start, studyListeningRange?.end ?? Number(row.dataset.end), leadIn);
     }
 
-    function highlightListeningRow(row) {
-        const previous = studyListeningRange.highlighted;
-        if (previous === row) return;
-        previous?.classList.remove('active-play', 'playing');
-        studyListeningRange.highlighted = row;
-        row.classList.add('active-play', 'playing');
-        scrollToActive(row);
-    }
-
-    function playListeningPass() {
-        const { rows, start, end } = studyListeningRange;
-        highlightListeningRow(rows[0]);
-        playPart(start, end);
+    function moveStudySentence(offset) {
+        const index = studyPlaybackIndex + offset;
+        if (!isAutoPlaying || studyPlaybackIndex < 0 || index < 0 || index >= studyPlaybackRows.length) return;
+        if (studyListeningRange) {
+            playStudySentence(index, 0.5);
+            return;
+        }
+        currentRepeat = 0;
+        playStudySentence(index);
     }
 
     function finishListeningPassIfNeeded() {
         if (player.seeking || (player.currentTime < studyListeningRange.end && !player.ended)) return false;
 
         currentRepeat++;
-        if (currentRepeat < studyRepeatLimit) playListeningPass();
+        if (currentRepeat < studyRepeatLimit) playStudySentence(0);
         else stopAll();
         return true;
+    }
+
+    function finishUsefulListeningSentence() {
+        if (stopTime <= 0 || (player.currentTime < stopTime && !player.ended)) return;
+        player.pause();
+        stopTime = 0;
+        const next = studyPlaybackIndex + 1;
+        if (next === studyPlaybackRows.length && ++currentRepeat >= studyRepeatLimit) {
+            stopAll();
+            return;
+        }
+        window.shadowTimer = setTimeout(() => playStudySentence(next % studyPlaybackRows.length), 1000);
     }
 
     function checkStudyAudioEnd() {
@@ -6741,13 +7318,17 @@ function navigateQuiz(dir, isAuto = false) {
         return Math.min(0.32 * studyPlaybackSpeed, (end - start) / 4);
     }
 
-    function playPart(start, end) {
-        if (activeCapture && studySession?.mission) return;
+    function playPart(start, end, leadIn = 0.17 * studyPlaybackSpeed, {keepRecording = false} = {}) {
+        if (activeCapture && studySession?.mission && !keepRecording) return;
         clearTimeout(window.shadowTimer);
-        if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) { stopAll(); return; }
+        if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) { stopAll({keepRecording}); return; }
 
+        if (keepRecording && activeCapture?.mix && activeCapture.started && !activeCapture.stopping) {
+            void playMissionReference(activeCapture, start, end, leadIn);
+            return;
+        }
+        if (keepRecording && activeCapture && !activeCapture.started) return;
         player.playbackRate = studyPlaybackSpeed;
-        const leadIn = 0.17 * studyPlaybackSpeed;
         // Keep most of short chunks even when the speed-based trim exceeds their length.
         studySegment = { start, end };
         const endTrim = studyListeningRange ? 0 : studyEndTrim(start, end);
@@ -6755,19 +7336,26 @@ function navigateQuiz(dir, isAuto = false) {
         player.currentTime = Math.max(0, start - leadIn);
         cancelAnimationFrame(studyAudioFrame);
         studyAudioFrame = requestAnimationFrame(checkStudyAudioEnd);
-        const request = playbackRequest;
+        const request = ++playbackRequest;
         player.play().catch(() => {
             if (request !== playbackRequest) return;
-            stopAll();
+            stopAll({keepRecording});
             alert('음원을 재생하지 못했어요. 다시 시도해 주세요.');
         });
     }
 
-    function stopAll() {
+    function stopAll({keepRecording = false} = {}) {
+        if (activeCapture?.reference) {
+            activeCapture.reference.stop();
+            activeCapture.reference = null;
+        }
         player.onloadedmetadata = null;
         player.pause(); isAutoPlaying = false; stopTime = 0; clearTimeout(window.shadowTimer);
         currentRepeat = 0;
         studyListeningRange = null;
+        studyPlaybackRows = [];
+        studyPlaybackIndex = -1;
+        syncStudySentenceNav();
         studySegment = null;
         cancelAnimationFrame(studyAudioFrame);
         studyAudioFrame = 0;
@@ -6784,8 +7372,7 @@ function navigateQuiz(dir, isAuto = false) {
 
 
         playbackRequest++;
-        if (activeCapture?.recorder) stopRecording();
-        else if (activeCapture) activeCapture = null;
+        if (activeCapture && !keepRecording) stopRecording();
 
         // 💡 3. 토글되었던 버튼 텍스트와 색상 원래대로 복구
         const nativeBtnText = document.getElementById('native-btn-text');
@@ -6803,10 +7390,14 @@ function navigateQuiz(dir, isAuto = false) {
 
     function finishAudioSegment() {
         if (player.seeking) return;
+        if (studyListeningRange?.bySentence) {
+            finishUsefulListeningSentence();
+            return;
+        }
         if (studyListeningRange) {
-            if (!finishListeningPassIfNeeded()) {
-                const row = studyListeningRange.rows.findLast(item => Number(item.dataset.start) <= player.currentTime);
-                if (row) highlightListeningRow(row);
+            if (!finishListeningPassIfNeeded() && player.currentTime >= studyListeningRange.holdHighlightUntil) {
+                const index = studyPlaybackRows.findLastIndex(row => Number(row.dataset.start) <= player.currentTime);
+                if (index >= 0) highlightStudySentence(index);
             }
             return;
         }
@@ -6819,7 +7410,7 @@ function navigateQuiz(dir, isAuto = false) {
             if (nativeBtnText) nativeBtnText.innerText = "🔊 원어민 음성 듣기";
 
             if (isQuizMode) return;
-            const active = mainStudyContainer.querySelector('.card.playing, .chat-row.playing');
+            const active = studyPlaybackRows[studyPlaybackIndex];
             if (isAutoPlaying && active) handleRepeatProcess(active);
             else mainStudyContainer.querySelectorAll('.playing, .chunk.active').forEach(el => el.classList.remove('playing', 'active'));
         }
@@ -6837,26 +7428,17 @@ function navigateQuiz(dir, isAuto = false) {
             window.shadowTimer = setTimeout(() => playPart(start, end), pauseTime);
         } else {
             currentRepeat = 0;
-            window.shadowTimer = setTimeout(() => handleNext(el), pauseTime);
+            window.shadowTimer = setTimeout(() => {
+                const index = studyPlaybackIndex + 1;
+                if (studyPlaybackRows[index]) playStudySentence(index);
+                else stopAll();
+            }, pauseTime);
         }
     }
 
-    function handleNext(el) {
-        const rows = studyAudioRows();
-        const index = rows.indexOf(el);
-        if (!isAutoPlaying || index < 0) { stopAll(); return; }
-
-        const next = rows[index + 1];
-        if (!next) { stopAll(); return; }
-
-        el.classList.remove('playing', 'active-play');
-        next.classList.add('playing', 'active-play');
-        scrollToActive(next);
-        playPart(Number(next.dataset.start), Number(next.dataset.end));
-    }
-
     function setSpeed(s, btn) {
-        player.playbackRate = s; 
+        player.playbackRate = s;
+        document.getElementById('record-player').playbackRate = s;
         document.querySelectorAll('#quiz-play-area .btn-grp .btn').forEach(b => { if(b.innerText.includes('x')) b.classList.remove('active'); });
         if(btn) {
             btn.classList.add('active');
