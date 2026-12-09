@@ -26,6 +26,43 @@
             align-content: center; justify-items: center; gap: 8px; padding: 16px;
             background: #edf4ff; color: #244775; text-align: center;
         }
+        .mypage-overall > :is(.fsrs-panel, #overall-stats, .writing-progress) { width: 100%; box-sizing: border-box; margin: 12px 0 0; }
+        #overall-stats > .chapter-stat-item { margin: 0; width: 100%; box-sizing: border-box; }
+        #fsrs-transition-feedback { background: #edf3fa; border-radius: .5rem; padding: .55rem .7rem; }
+        .fsrs-bar-track .fsrs-bar-fill { display: flex; justify-content: center; align-content: center; align-items: center; flex-wrap: wrap; padding: 0; min-width: 0; min-height: 2rem; border: 0; border-radius: 0; white-space: nowrap; font-size: clamp(.58rem, 2vw, .82rem); font-weight: 700; color: #fff; overflow: hidden; }
+        .fsrs-bar-track .fsrs-bar-fill[data-grade="1"] { color: #251906; }
+        .fsrs-bar-track .fsrs-bar-fill:focus-visible { outline: 2px solid #132b55; outline-offset: -2px; }
+        .fsrs-panel { margin-top: 12px; font-size: .875rem; }
+        .fsrs-panel p { margin: .5rem 0; line-height: 1.45; }
+        #fsrs-rating-bar { list-style: none; margin: .55rem 0; padding: 0; display: grid; gap: .45rem; }
+        #fsrs-rating-bar li { display: grid; grid-template-columns: 3.5em minmax(0, 1fr); gap: .5rem; align-items: center; }
+        .fsrs-bar-track { display: flex; align-items: stretch; min-height: 1.25rem; background: #edf3fa; border-radius: 7px; overflow: hidden; }
+        .fsrs-bar-fill[data-grade="0"], .fsrs-legend [data-grade="0"]::before { background: #258454; }
+        .fsrs-bar-fill[data-grade="1"], .fsrs-legend [data-grade="1"]::before { background: #db8a22; }
+        .fsrs-bar-fill[data-grade="2"], .fsrs-legend [data-grade="2"]::before { background: #ce525a; }
+        .fsrs-bar-empty { margin: auto; color: #525d69; font-size: .8em; }
+        .fsrs-legend { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .75rem; }
+        .fsrs-legend button::before { content: ""; display: inline-block; width: .65em; height: .65em; margin-right: .25em; border-radius: 50%; }
+        .fsrs-panel table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+        .fsrs-panel th, .fsrs-panel td { padding: .4rem .18rem; text-align: center; border-bottom: 1px solid #dae5f0; }
+        .fsrs-regressed-button { color: #204e84; text-decoration: underline; cursor: pointer; }
+        #fsrs-regressed-list { display: grid; gap: .5rem; max-height: 48vh; overflow: auto; padding-left: 1.5rem; }
+        #fsrs-regressed-list li { padding-right: .3rem; }
+        #fsrs-regressed-list li button { margin-left: .5rem; }
+        #fsrs-mission-summary { font-weight: 700; }
+        .fsrs-daily-summary { margin-top: .7rem; }
+        .fsrs-daily-summary p { margin: .25rem 0; }
+        #fsrs-daily-average { font-weight: 700; }
+        .fsrs-daily-plot { position: relative; margin: .55rem 0; }
+        .fsrs-daily-trend { position: absolute; inset: calc(1.4em + .25rem) 0 auto; width: 100%; height: 4rem; overflow: visible; pointer-events: none; z-index: 1; }
+        .fsrs-daily-trend polyline { fill: none; stroke: #b45129; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+        #fsrs-daily-points ellipse { fill: #b45129; stroke: #fff; stroke-width: 1.1; vector-effect: non-scaling-stroke; }
+        .fsrs-review-pending { color: #244775; font-weight: 700; }
+        #fsrs-daily-chart { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); list-style: none; padding: 0; margin: 0; }
+        #fsrs-daily-chart li { display: grid; grid-template-rows: 1.4em 4rem auto; gap: .25rem; text-align: center; }
+        #fsrs-daily-chart time { font-size: .78em; }
+        .fsrs-daily-column { display: flex; align-items: end; width: min(72%, 2.75rem); margin: 0 auto; border-bottom: 1px solid #b5c6da; }
+        .fsrs-daily-fill { display: block; width: 100%; background: #4a75aa; border-radius: .25rem .25rem 0 0; }
         #app-startup-error[hidden] { display: none; }
         .app-starting > :is(.main-content, .sidebar, #login-screen, #scrollTopBtn) { visibility: hidden; }
     </style>
@@ -39,7 +76,7 @@
     <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
     <script defer src="data.js"></script>
     <meta name="stackup-password-reset-url" content="https://stackup-reset.toteexox.workers.dev/reset">
-    <script defer src="app.js?v=20261208-mobile-capture-3"></script>
+    <script defer src="app.js?v=20261209-mypage-stable-recording"></script>
 </head>
 
 <body class="lang-ko hide-details app-starting">
@@ -208,6 +245,38 @@
                     <section class="mypage-card mypage-chapters mypage-overall" aria-labelledby="overall-stats-title">
                         <h3 id="overall-stats-title">📊 나의 학습</h3>
                         <dl id="my-learning-summary" class="my-learning-summary"></dl>
+                        <section class="chapter-stat-item fsrs-panel" aria-labelledby="fsrs-title">
+                            <h4 id="fsrs-title">FSRS 미션 누적 현황</h4>
+                            <p id="fsrs-mission-summary"></p>
+                            <div class="fsrs-legend" id="fsrs-legend" aria-label="현재 평가별 문장 목록"></div>
+                            <ul id="fsrs-rating-bar" aria-label="평가 비율 비교"></ul>
+                            <table aria-label="평가 전환율">
+                                <thead><tr>
+                                    <th scope="col">비교 시점</th>
+                                    <th scope="col">막힘·버벅<br>→ 술술</th>
+                                    <th scope="col">버벅<br>→ 술술</th>
+                                    <th scope="col">술술<br>→ 버벅</th>
+                                    <th scope="col">술술·버벅<br>→ 막힘</th>
+                                </tr></thead>
+                                <tbody id="fsrs-comparison"></tbody>
+                            </table>
+                            <p id="fsrs-today-changes"></p>
+                            <p id="fsrs-transition-feedback" aria-live="polite"></p>
+                        </section>
+                        <section class="chapter-stat-item fsrs-panel" aria-labelledby="study-activity-title">
+                            <h4 id="study-activity-title">최근 7일 학습 트래커</h4>
+                            <div class="fsrs-daily-plot">
+                                <ol id="fsrs-daily-chart" aria-label="최근 7일간 날짜별 연습 문장 수"></ol>
+                                <svg class="fsrs-daily-trend" viewBox="0 0 700 100" preserveAspectRatio="none" aria-hidden="true">
+                                    <polyline id="fsrs-daily-trend" points=""></polyline>
+                                    <g id="fsrs-daily-points"></g>
+                                </svg>
+                            </div>
+                            <div class="fsrs-daily-summary">
+                                <p id="fsrs-daily-average"></p>
+                                <p id="fsrs-daily-modes"></p>
+                            </div>
+                        </section>
                         <div id="overall-stats"></div>
                         <section class="chapter-stat-item writing-progress" aria-labelledby="writing-progress-title">
                             <h4 id="writing-progress-title">작문 현황<span id="writing-progress-summary"></span></h4>
@@ -472,6 +541,15 @@
     </form>
 </dialog>
 
+<dialog id="fsrs-regressed-dialog" class="quiz-tool-dialog" aria-labelledby="fsrs-regressed-title">
+    <h2 id="fsrs-regressed-title"></h2>
+    <ol id="fsrs-regressed-list"></ol>
+    <div class="study-actions">
+        <button type="button" id="fsrs-regressed-start" class="study-action">전체 툭탁 연습</button>
+        <form method="dialog"><button type="submit" class="study-action">닫기</button></form>
+    </div>
+</dialog>
+
 <dialog id="quiz-memo-dialog" class="quiz-tool-dialog" aria-labelledby="quiz-memo-title">
     <form onsubmit="saveCardMemo(event)">
         <span class="quiz-memo-caption">상황 이해 훈련 카드</span>
@@ -647,15 +725,7 @@
     </form>
 </dialog>
 
-<dialog id="recording-overwrite-dialog" class="quiz-tool-dialog" aria-labelledby="recording-overwrite-title">
-    <form method="dialog">
-        <h2 id="recording-overwrite-title">기존 녹음을 덮어쓰시겠습니까?</h2>
-        <div class="study-actions">
-            <button type="submit" class="study-action" value="no" autofocus>아니오</button>
-            <button type="submit" class="study-action" value="yes">예</button>
-        </div>
-    </form>
-</dialog>
+
 
 <dialog id="recording-rating-required" class="quiz-tool-dialog" aria-labelledby="recording-rating-required-title">
     <form method="dialog">
