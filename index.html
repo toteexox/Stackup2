@@ -26,13 +26,11 @@
             align-content: center; justify-items: center; gap: 8px; padding: 16px;
             background: #edf4ff; color: #244775; text-align: center;
         }
-        .mypage-overall > :is(.fsrs-panel, #overall-stats, .writing-progress) { width: 100%; box-sizing: border-box; margin: 12px 0 0; }
-        #overall-stats > .chapter-stat-item { margin: 0; width: 100%; box-sizing: border-box; }
         #fsrs-transition-feedback { background: #edf3fa; border-radius: .5rem; padding: .55rem .7rem; }
         .fsrs-bar-track .fsrs-bar-fill { display: flex; justify-content: center; align-content: center; align-items: center; flex-wrap: wrap; padding: 0; min-width: 0; min-height: 2rem; border: 0; border-radius: 0; white-space: nowrap; font-size: clamp(.58rem, 2vw, .82rem); font-weight: 700; color: #fff; overflow: hidden; }
         .fsrs-bar-track .fsrs-bar-fill[data-grade="1"] { color: #251906; }
         .fsrs-bar-track .fsrs-bar-fill:focus-visible { outline: 2px solid #132b55; outline-offset: -2px; }
-        .fsrs-panel { margin-top: 12px; font-size: .875rem; }
+        .fsrs-panel { margin: 12px 0; font-size: .875rem; }
         .fsrs-panel p { margin: .5rem 0; line-height: 1.45; }
         #fsrs-rating-bar { list-style: none; margin: .55rem 0; padding: 0; display: grid; gap: .45rem; }
         #fsrs-rating-bar li { display: grid; grid-template-columns: 3.5em minmax(0, 1fr); gap: .5rem; align-items: center; }
@@ -76,7 +74,7 @@
     <script defer src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
     <script defer src="data.js"></script>
     <meta name="stackup-password-reset-url" content="https://stackup-reset.toteexox.workers.dev/reset">
-    <script defer src="app.js?v=20261209-mypage-stable-recording"></script>
+    <script defer src="app.js?v=20261209-mypage-kpi-only"></script>
 </head>
 
 <body class="lang-ko hide-details app-starting">
